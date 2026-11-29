@@ -1,0 +1,67 @@
+"""Run guarded queries through the user's SIEM MCP server.
+
+The LLM never receives this client. Only DRAFT's own tools call it, and the MCP client is
+created with an allowlist containing exactly one tool: the configured read-only query tool.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import timedelta
+
+from strands.tools.mcp import MCPClient
+
+from ..config import McpConfig
+from .base import SiemAdapter, Table, parse_tabular
+
+
+def _transport(cfg: McpConfig):
+    if cfg.transport == "streamable_http":
+        from mcp.client.streamable_http import streamablehttp_client
+
+        return lambda: streamablehttp_client(cfg.url, headers=cfg.headers)
+    from mcp import StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(command=cfg.command, args=cfg.args, env=cfg.env or None)
+    return lambda: stdio_client(params)
+
+
+class McpAdapter(SiemAdapter):
+    def __init__(self, cfg: McpConfig):
+        self.cfg = cfg
+        self.client = MCPClient(_transport(cfg), tool_filters={"allowed": [cfg.query_tool]})
+        self.client.start()
+        names = [t.tool_name for t in self.client.list_tools_sync()]
+        if cfg.query_tool not in names:
+            self.client.stop(None, None, None)
+            raise RuntimeError(
+                f"MCP server does not expose query tool {cfg.query_tool!r}. "
+                "Check `query_tool` in your profile."
+            )
+
+    def run(self, query: str, timeout_s: float) -> Table:
+        args = {**self.cfg.extra_args, self.cfg.query_arg: query}
+        result = self.client.call_tool_sync(
+            tool_use_id=f"draft-{uuid.uuid4().hex[:8]}",
+            name=self.cfg.query_tool,
+            arguments=args,
+            read_timeout_seconds=timedelta(seconds=timeout_s),
+        )
+        if result.get("status") == "error":
+            raise RuntimeError(_text(result) or "MCP query failed")
+        if result.get("structuredContent"):
+            return parse_tabular(result["structuredContent"])
+        text = _text(result)
+        try:
+            return parse_tabular(json.loads(text))
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"MCP query tool returned non-JSON output: {text[:200]}") from e
+
+    def close(self) -> None:
+        self.client.stop(None, None, None)
+
+
+def _text(result) -> str:
+    return "\n".join(c.get("text", "") for c in result.get("content", []) if isinstance(c, dict))

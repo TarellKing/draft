@@ -1,0 +1,28 @@
+# DRAFT profile for `draft mcp` in relay mode: your coding agent (Claude Code, Codex, ...) runs every
+# query on its own SIEM/EDR MCP servers. DRAFT holds no credentials. Use read-only keys on those servers.
+# No target has connection details, so all are relayed. Add an `mcp:` or `direct:` block (see lab.yaml)
+# to let DRAFT connect to one itself.
+
+targets:
+  - name: elastic
+    role: siem
+    platform: elastic
+    relay_hint: "your Elastic MCP server's ES|QL tool (e.g. platform.core.execute_esql)"
+    pipelines: [ecs_windows]
+    field_mappings: {}
+    fleet_source: logs-*
+    backtest_days: 7
+    logsources:
+      windows/process_creation:
+        index: logs-*
+        filter: 'event.code == "1" AND event.provider == "Microsoft-Windows-Sysmon"'
+      windows/ps_script:
+        index: logs-*
+        filter: 'event.code == "4104"'
+
+  - name: defender
+    role: edr
+    platform: defender_xdr
+    relay_hint: "your Defender XDR MCP server's advanced hunting (KQL) tool"
+    pipelines: [microsoft_xdr]
+    backtest_days: 7

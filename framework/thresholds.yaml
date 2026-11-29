@@ -1,0 +1,27 @@
+# DRAFT readiness thresholds. Machine-readable twin of framework/metrics.md.
+# Tune these for your environment. The verdict is computed from them in code;
+# the model cannot override it.
+
+coverage:
+  # % of fleet hosts that send this log source at all
+  logsource_hosts_pct: { ready: 90, minimum: 50 }
+  # % of log-source events where each required field is populated
+  field_events_pct:    { ready: 95, minimum: 50 }
+  # below this, the backtest is flagged as low-confidence (a caveat; the verdict is unchanged)
+  min_events_per_host_day: 10
+
+precision:
+  # rule hits per 1,000 hosts per day, over the backtest window
+  hits_per_1k_hosts_per_day: { high: 5, medium: 50 }   # above medium = low
+
+concentration:
+  # one value holding this share of all hits = a single tuning target dominates
+  top1_share: 0.6
+  top3_share: 0.85
+  # below this many hits, concentration isn't meaningful and isn't scored
+  min_hits: 20
+
+robustness:
+  # CTID Summiting the Pyramid analytic level (1-5), judged by the model with the rubric
+  # in framework/stp.md. Below this, the card flags "easily evaded".
+  minimum_level: 3

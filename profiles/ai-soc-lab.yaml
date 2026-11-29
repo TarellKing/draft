@@ -1,0 +1,31 @@
+# DRAFT against the local ai-soc-lab Elastic stack (~/Desktop/Github/ai-soc-lab).
+# Synthetic week of Sysmon / PowerShell / Windows Security telemetry, 52 hosts, July 21-27 2026.
+#
+#   draft assess <rule> --profile profiles/ai-soc-lab.yaml             DRAFT queries the lab itself
+#   draft mcp --profile profiles/ai-soc-lab.yaml --relay               your coding agent queries it via
+#                                                                     Elastic's MCP server (esql tool)
+# The read-only key comes from the lab's own state file (soc_readonly role: read on soclab-* only).
+env_file: ~/Desktop/Github/ai-soc-lab/docker/state/soc_readonly.env
+
+targets:
+  - name: soc-lab-elastic
+    role: siem
+    platform: elastic
+    direct:
+      url: ${ELASTIC_URL}
+      api_key: ${ELASTIC_API_KEY}
+    relay_hint: "the elasticsearch MCP server's `esql` tool"
+    pipelines: [ecs_windows]
+    field_mappings: {}
+    fleet_source: soclab-sysmon,soclab-winsecurity,soclab-powershell,soclab-dns,soclab-firewall,soclab-linuxauth
+    fleet_filters:
+      windows: 'host.os.family == "windows"'   # Windows rules are measured against the 50 Windows hosts
+    backtest_days: 7
+    as_of: "2026-07-28T00:00:00Z"       # the lab's data ends 2026-07-27
+    logsources:
+      windows/process_creation:
+        index: soclab-sysmon
+        filter: 'event.code == "1" AND event.provider == "Microsoft-Windows-Sysmon"'
+      windows/ps_script:
+        index: soclab-powershell
+        filter: 'event.code == "4104"'

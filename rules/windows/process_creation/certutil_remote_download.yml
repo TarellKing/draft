@@ -1,0 +1,26 @@
+title: Certutil Used to Download a Remote File
+id: 6b9c2a51-3f0e-4d8b-9a3c-1e2f5d7a8b01
+status: experimental
+description: >
+  Detects certutil.exe invoked with -urlcache, a common way to download payloads with a
+  signed Windows binary (LOLBin).
+author: DRAFT project
+date: 2026-11-26
+tags:
+  - attack.command-and-control
+  - attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_img:
+    - Image|endswith: '\certutil.exe'
+    - OriginalFileName: 'CertUtil.exe'
+  selection_cli:
+    CommandLine|contains:
+      - '-urlcache'
+      - '/urlcache'
+  condition: all of selection_*
+falsepositives:
+  - Administrative scripts that fetch certificates or CRLs
+level: high

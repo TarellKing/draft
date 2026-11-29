@@ -1,0 +1,42 @@
+[project]
+name = "draft-detect"
+version = "0.1.0"
+description = "DRAFT: Detection Readiness Assessment Framework & Tooling"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [
+    { name = "Tarell" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.14.0",
+    "httpx>=0.29.0",
+    "mcp>=2.3.0",
+    "pydantic>=2.14.4",
+    "pysigma>=1.5.1",
+    "pysigma-backend-elasticsearch>=2.1.1",
+    "pysigma-backend-kusto>=1.0.1",
+    "pyyaml>=6.0.4",
+    "strands-agents>=1.67.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.14,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "draft"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[project.scripts]
+draft = "draft.cli:main"
+
+[project.optional-dependencies]
+bedrock = ["boto3"]
+openai = ["openai"]
+ollama = ["ollama"]
+litellm = ["litellm"]

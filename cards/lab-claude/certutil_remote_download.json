@@ -1,0 +1,255 @@
+{
+  "draft_version": "0.1.0",
+  "rule_title": "Certutil Used to Download a Remote File",
+  "rule_id": "6b9c2a51-3f0e-4d8b-9a3c-1e2f5d7a8b01",
+  "rule_path": "rules/windows/process_creation/certutil_remote_download.yml",
+  "level": "high",
+  "tags": [
+    "attack.command-and-control",
+    "attack.t1105"
+  ],
+  "model": "your coding agent (via draft mcp)",
+  "generated_at": "2026-11-26T23:14:53+00:00",
+  "targets": [
+    {
+      "name": "soc-lab-elastic",
+      "role": "siem",
+      "platform": "elastic",
+      "capability_tier": 1,
+      "executed_by": "DRAFT",
+      "status": "assessed",
+      "error": null,
+      "translation": {
+        "backend": "pySigma-backend-elasticsearch (ESQLBackend)",
+        "pipelines": [
+          "ecs_windows (pySigma-backend-elasticsearch)"
+        ],
+        "supported": true,
+        "unsupported_reason": null,
+        "source": "soclab-sysmon",
+        "baseline_condition": "(ends_with(process.executable.caseless, \"\\\\certutil.exe\") or process.pe.original_file_name==\"CertUtil.exe\") and (process.command_line like \"*-urlcache*\" or process.command_line like \"*/urlcache*\")",
+        "condition": "(ends_with(process.executable, \"\\\\certutil.exe\") or process.pe.original_file_name==\"CertUtil.exe\") and (process.command_line like \"*-urlcache*\" or process.command_line like \"*/urlcache*\")",
+        "mappings": [
+          {
+            "source": "process.executable.caseless",
+            "target": "process.executable",
+            "origin": "translator",
+            "reason": "process.executable.caseless is only a lowercase-normalized sub-field of process.executable; this index has no .caseless sub-field, and process.executable (the full path of the created process image, Sysmon EID 1 Image) is 100% populated.",
+            "side_effect": "Loses case-insensitivity: ends_with(process.executable, \"\\\\certutil.exe\") will not match C:\\Windows\\System32\\CERTUTIL.EXE or CertUtil.exe written with different casing."
+          }
+        ],
+        "absent_fields": [
+          "process.pe.original_file_name"
+        ],
+        "accepted_gaps": {
+          "process.pe.original_file_name": "Searched schema for \"original\", \"pe.\", \"file\" and \"process.\": no PE-metadata field exists (only url.original, file.* for file events, process.name/executable for the on-disk name). process.name is the current on-disk name, not the PE OriginalFileName, so mapping it would defeat the purpose of the clause (catching renamed certutil). The Sysmon pipeline here does not ingest OriginalFileName."
+        },
+        "translator_notes": "Mapped process.executable.caseless -> process.executable (no .caseless sub-field in this index; loses case-insensitivity; needs human approval). process.pe.original_file_name has no equivalent (searched original, pe., file, process.) and was accepted as a gap."
+      },
+      "window_days": 7,
+      "window_note": null,
+      "fleet_hosts": 50,
+      "logsource_hosts": 50,
+      "logsource_hosts_pct": 100.0,
+      "field_coverage": [
+        {
+          "field": "process.executable",
+          "events_pct": 100.0,
+          "hosts_pct": 100.0,
+          "evidence": 7
+        },
+        {
+          "field": "process.pe.original_file_name",
+          "events_pct": 0.0,
+          "hosts_pct": 0.0,
+          "evidence": 7
+        },
+        {
+          "field": "process.command_line",
+          "events_pct": 100.0,
+          "hosts_pct": 100.0,
+          "evidence": 7
+        }
+      ],
+      "hits": 0,
+      "hits_per_1k_hosts_per_day": 0.0,
+      "distinct_hosts": 0,
+      "distinct_users": 0,
+      "tuning_fields": [],
+      "tuning_tests": [],
+      "scores": {
+        "coverage": "medium",
+        "coverage_reasons": [
+          "alternative field `process.pe.original_file_name` populated on 0.0% of events; that branch of the rule is mostly blind"
+        ],
+        "precision": "high",
+        "precision_reasons": [
+          "0.0 hits / 1k hosts / day"
+        ],
+        "dominated_by": [],
+        "verdict": "TUNE FIRST",
+        "verdict_reasons": [
+          "coverage is medium"
+        ]
+      },
+      "robustness": {
+        "level": 2,
+        "rationale": "The rule keys on behaviour of a pre-existing tool (certutil -urlcache), nominally STP level 3. As translated on this target it is weaker: the OriginalFileName clause has no field here (accepted gap, process.pe.original_file_name 0% events/hosts), so renaming certutil.exe defeats selection_img; and both remaining clauses are case-sensitive ES|QL (ends_with on process.executable after the translator mapping from .caseless, and LIKE on process.command_line), so a case change such as -URLCache or CERTUTIL.EXE evades. Per elastic.md, the trivially case-evadable clause is the one an attacker would target, so the level is lowered to 2. Event robustness is good: Sysmon process creation (kernel-sourced callback, 100% of 50 log-source hosts).",
+        "evasions": [
+          "Change flag case: certutil -URLCache -split -f http://... (command_line LIKE is case-sensitive)",
+          "Invoke with different path casing: C:\\Windows\\System32\\CERTUTIL.EXE (ends_with on process.executable is case-sensitive after mapping)",
+          "Copy/rename certutil.exe (e.g. to update.exe); OriginalFileName is not collected here so the rename is invisible",
+          "Use -verifyctl -f or -split variants without urlcache, or a different LOLBin (bitsadmin, curl.exe, PowerShell Invoke-WebRequest)",
+          "Insert characters Windows tolerates in arguments (e.g. unicode dash variants) to break the literal substring match"
+        ]
+      },
+      "analyst_notes": "Coverage: log source present on 50/50 fleet hosts (100%), 782 log-source events; process.executable and process.command_line 100% events/hosts; process.pe.original_file_name 0% (accepted gap). Backtest: 0 hits over the 1-day probe and the 7-day full window (0.0 hits/1k hosts/day), so top_values/test_tuning were skipped. Two explore queries (q10, q11) found no events with certutil in process.executable and no events with urlcache in process.command_line under case-insensitive matching, so zero hits reflects no certutil activity in the window rather than a case-sensitivity miss. Zero hits is not evidence the rule works here.",
+      "query_log": [
+        {
+          "id": 1,
+          "purpose": "capability probe",
+          "query": "FROM soclab-sysmon,soclab-winsecurity,soclab-powershell,soclab-dns,soclab-firewall,soclab-linuxauth | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 1 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | STATS fleet_hosts = COUNT_DISTINCT(`host.name`) | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.056,
+          "error": null
+        },
+        {
+          "id": 2,
+          "purpose": "schema discovery (DRAFT keeps field names only and discards the row)",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | LIMIT 1",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.016,
+          "error": null
+        },
+        {
+          "id": 3,
+          "purpose": "fleet host count (windows hosts)",
+          "query": "FROM soclab-sysmon,soclab-winsecurity,soclab-powershell,soclab-dns,soclab-firewall,soclab-linuxauth | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | WHERE host.os.family == \"windows\" | STATS fleet_hosts = COUNT_DISTINCT(`host.name`) | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.011,
+          "error": null
+        },
+        {
+          "id": 4,
+          "purpose": "log source + field coverage",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | EVAL `process.executable.caseless` = TO_STRING(NULL), `process.pe.original_file_name` = TO_STRING(NULL) | WHERE event.code == \"1\" AND event.provider == \"Microsoft-Windows-Sysmon\" | STATS events = COUNT(*), hosts = COUNT_DISTINCT(`host.name`), f0_events = COUNT(`process.executable.caseless`), f0_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.executable.caseless` IS NOT NULL, f1_events = COUNT(`process.pe.original_file_name`), f1_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.pe.original_file_name` IS NOT NULL, f2_events = COUNT(`process.command_line`), f2_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.command_line` IS NOT NULL | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.019,
+          "error": null
+        },
+        {
+          "id": 5,
+          "purpose": "candidate field population",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | WHERE event.code == \"1\" AND event.provider == \"Microsoft-Windows-Sysmon\" | STATS events = COUNT(*), hosts = COUNT_DISTINCT(`host.name`), f0_events = COUNT(`process.executable`), f0_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.executable` IS NOT NULL | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.013,
+          "error": null
+        },
+        {
+          "id": 6,
+          "purpose": "fleet host count (windows hosts)",
+          "query": "FROM soclab-sysmon,soclab-winsecurity,soclab-powershell,soclab-dns,soclab-firewall,soclab-linuxauth | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | WHERE host.os.family == \"windows\" | STATS fleet_hosts = COUNT_DISTINCT(`host.name`) | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.014,
+          "error": null
+        },
+        {
+          "id": 7,
+          "purpose": "log source + field coverage",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | EVAL `process.pe.original_file_name` = TO_STRING(NULL) | WHERE event.code == \"1\" AND event.provider == \"Microsoft-Windows-Sysmon\" | STATS events = COUNT(*), hosts = COUNT_DISTINCT(`host.name`), f0_events = COUNT(`process.executable`), f0_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.executable` IS NOT NULL, f1_events = COUNT(`process.pe.original_file_name`), f1_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.pe.original_file_name` IS NOT NULL, f2_events = COUNT(`process.command_line`), f2_hosts = COUNT_DISTINCT(`host.name`) WHERE `process.command_line` IS NOT NULL | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.023,
+          "error": null
+        },
+        {
+          "id": 8,
+          "purpose": "backtest (probe window)",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 1 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | EVAL `process.pe.original_file_name` = TO_STRING(NULL) | WHERE event.code == \"1\" AND event.provider == \"Microsoft-Windows-Sysmon\" | WHERE ((ends_with(process.executable, \"\\\\certutil.exe\") or process.pe.original_file_name==\"CertUtil.exe\") and (process.command_line like \"*-urlcache*\" or process.command_line like \"*/urlcache*\")) | STATS hits = COUNT(*), hosts = COUNT_DISTINCT(`host.name`), users = COUNT_DISTINCT(`user.name`), first_seen = MIN(`@timestamp`), last_seen = MAX(`@timestamp`) | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.031,
+          "error": null
+        },
+        {
+          "id": 9,
+          "purpose": "backtest (full window)",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | EVAL `process.pe.original_file_name` = TO_STRING(NULL) | WHERE event.code == \"1\" AND event.provider == \"Microsoft-Windows-Sysmon\" | WHERE ((ends_with(process.executable, \"\\\\certutil.exe\") or process.pe.original_file_name==\"CertUtil.exe\") and (process.command_line like \"*-urlcache*\" or process.command_line like \"*/urlcache*\")) | STATS hits = COUNT(*), hosts = COUNT_DISTINCT(`host.name`), users = COUNT_DISTINCT(`user.name`), first_seen = MIN(`@timestamp`), last_seen = MAX(`@timestamp`) | LIMIT 1000",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 1,
+          "elapsed_s": 0.011,
+          "error": null
+        },
+        {
+          "id": 10,
+          "purpose": "explore: Check whether certutil executions exist at all and in which path casing, to judge whether zero hits reflects no activity or the case-sensitive match.",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | WHERE TO_LOWER(process.executable) LIKE \"*certutil*\" | STATS hits = COUNT(*), hosts = COUNT_DISTINCT(host.name) BY process.executable | SORT hits DESC | LIMIT 50",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 0,
+          "elapsed_s": 0.069,
+          "error": null
+        },
+        {
+          "id": 11,
+          "purpose": "explore: Check for any urlcache usage regardless of image name or casing (renamed binary or case variants the translated rule would miss).",
+          "query": "FROM soclab-sysmon | WHERE `@timestamp` >= TO_DATETIME(\"2026-07-28T00:00:00Z\") - 7 days AND `@timestamp` < TO_DATETIME(\"2026-07-28T00:00:00Z\") | WHERE TO_LOWER(process.command_line) LIKE \"*urlcache*\" | STATS hits = COUNT(*) BY process.name | LIMIT 50",
+          "status": "done",
+          "executed_by": "DRAFT",
+          "rows": 0,
+          "elapsed_s": 0.045,
+          "error": null
+        }
+      ]
+    }
+  ],
+  "deployment": {
+    "recommended": [
+      "soc-lab-elastic"
+    ],
+    "reason": "soc-lab-elastic scores TUNE FIRST with 100.0% host coverage",
+    "ready": false
+  },
+  "ads": {
+    "goal": "Detect use of the signed Windows binary certutil.exe to download remote files via the -urlcache option (ingress tool transfer).",
+    "categorization": "MITRE ATT&CK Command and Control (TA0011), T1105 Ingress Tool Transfer.",
+    "strategy_abstract": "Alert on a process creation where the image path ends with \\certutil.exe (or the PE OriginalFileName is CertUtil.exe) and the command line contains -urlcache or /urlcache.",
+    "technical_context": "Data source: Sysmon process creation in index soclab-sysmon on soc-lab-elastic. Log source seen on 50 of 50 fleet hosts (100%), 782 events in the coverage window. process.executable and process.command_line are 100% populated by events and hosts. The ES|QL backend emitted process.executable.caseless, which does not exist here; a translator mapping to process.executable (pending human approval) was applied, losing case-insensitivity. process.pe.original_file_name is not in the schema (0%), accepted as a gap.",
+    "blind_spots": [
+      "Renamed certutil copies: OriginalFileName is not collected on this target, so only the on-disk path is checked.",
+      "Case variants: ES|QL ends_with and LIKE are case-sensitive here, so -URLCache, /UrlCache or CERTUTIL.EXE do not match.",
+      "Download options other than urlcache (e.g. -verifyctl) and other LOLBins are out of scope.",
+      "Hosts not shipping Sysmon to soclab-sysmon are invisible (currently 50/50 report).",
+      "No true positive observed in the 7-day window, so end-to-end firing is unverified."
+    ],
+    "false_positives": [
+      "None observed: 0 hits in 7 days and no certutil executions at all in the explore checks.",
+      "Expected benign sources: administrative scripts that fetch certificates or CRLs with certutil -urlcache."
+    ],
+    "validation": "Run Atomic Red Team T1105 test 'certutil download (urlcache)': certutil.exe -urlcache -split -f https://example.com/test.txt %TEMP%\\test.txt on a lab host, confirm one hit; repeat with -URLCache to confirm the documented case-sensitivity blind spot.",
+    "priority": "High: certutil -urlcache is a well-known payload download technique and the rule produced 0 hits/1k hosts/day here, so alerts should be rare and worth immediate triage.",
+    "response": [
+      "Review the full command line: extract the URL and the output path.",
+      "Check the URL/domain reputation and whether the downloaded file still exists; hash and detonate it if so.",
+      "Identify the parent process and user; an Office app, script host or unusual user is high suspicion.",
+      "Look for follow-on execution of the downloaded file and network connections from the host around the alert time.",
+      "If the activity is an admin CRL/cert fetch, document the script and source host; otherwise isolate the host and escalate."
+    ]
+  },
+  "summary": "The rule needs Sysmon process creation with image path and command line, which soc-lab-elastic provides on 100% of its 50 hosts, but OriginalFileName is not collected and the translated ES|QL is case-sensitive, so renamed or case-varied certutil use is missed. It produced 0 hits in 7 days (quiet, but unvalidated); approve the executable mapping, validate with a test download, and ideally add case-insensitive matching or OriginalFileName collection before relying on it."
+}

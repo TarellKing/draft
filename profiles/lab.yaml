@@ -1,0 +1,45 @@
+# DRAFT profile: one SIEM + one EDR. Every rule is assessed on both.
+# A target with an `mcp:` or `direct:` block is connected (DRAFT queries it). Remove the block, or run
+# `draft mcp --relay [target]`, to have your coding agent query it instead.
+# `draft probe` checks each connection; `draft translate <rule>` shows pySigma output per target.
+
+model:
+  provider: anthropic          # anthropic | bedrock | openai | ollama | litellm
+  model_id: claude-opus-5-5
+  max_tokens: 16000
+  params:
+    output_config: { effort: high }
+
+targets:
+  - name: elastic
+    role: siem
+    platform: elastic
+    mcp:
+      transport: streamable_http
+      url: ${KIBANA_URL}/api/agent_builder/mcp
+      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }   # read-only role
+      query_tool: platform.core.execute_esql                     # verify with `draft probe`
+      query_arg: query
+    # Lab/CI alternative to mcp:
+    # direct: { url: "${ES_URL}", api_key: "${ELASTIC_API_KEY}", verify_tls: false }
+    pipelines: [ecs_windows]
+    field_mappings: {}          # mappings you approved from a card, e.g. {process.executable.caseless: process.executable}
+    fleet_source: logs-*
+    backtest_days: 7
+    logsources:
+      windows/process_creation:
+        index: logs-*
+        filter: 'event.code == "1" AND event.provider == "Microsoft-Windows-Sysmon"'
+      windows/ps_script:
+        index: logs-*
+        filter: 'event.code == "4104"'
+
+  - name: defender
+    role: edr
+    platform: defender_xdr
+    direct:
+      tenant_id: ${AZURE_TENANT_ID}
+      client_id: ${AZURE_CLIENT_ID}
+      client_secret: ${AZURE_CLIENT_SECRET}   # app with ThreatHunting.Read.All only
+    pipelines: [microsoft_xdr]
+    backtest_days: 7
