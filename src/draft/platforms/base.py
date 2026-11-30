@@ -67,8 +67,12 @@ class Platform(ABC):
     def backend(self, pipeline: ProcessingPipeline): ...
 
     @abstractmethod
-    def split_output(self, query: str, rule) -> tuple[Source, str]:
-        """Split pySigma output into (source, boolean condition)."""
+    def convert(self, rule_yaml: str, stages: list[tuple[str, dict, int]]):
+        """Convert the rule with pySigma: the platform's pipelines, then DRAFT's mapping stages."""
+
+    @abstractmethod
+    def split_output(self, query: str, logsource: tuple) -> tuple[Source, str]:
+        """Split pySigma output into (source, boolean condition). `logsource` is (product, category, service)."""
 
     @abstractmethod
     def guard(self) -> QueryGuard: ...

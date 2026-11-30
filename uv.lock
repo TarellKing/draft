@@ -598,6 +598,7 @@ dependencies = [
     { name = "pysigma" },
     { name = "pysigma-backend-elasticsearch" },
     { name = "pysigma-backend-kusto" },
+    { name = "pysigma-backend-splunk" },
     { name = "pyyaml" },
     { name = "strands-agents" },
 ]
@@ -627,6 +628,7 @@ requires-dist = [
     { name = "pysigma", specifier = ">=1.5.1" },
     { name = "pysigma-backend-elasticsearch", specifier = ">=2.1.1" },
     { name = "pysigma-backend-kusto", specifier = ">=1.0.1" },
+    { name = "pysigma-backend-splunk", specifier = ">=2.1,<3" },
     { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "strands-agents", specifier = ">=1.67.0" },
 ]
@@ -1952,6 +1954,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8a/12/5bcf011fdd97e3ec95198c5db1f11a5a1d3594fabdac55b8b15c58c0f7a7/pysigma_backend_kusto-1.0.1.tar.gz", hash = "sha256:4c7d50bc230c82cc30cf35cdea1c381ca744b3194107e6419d0ba0cd8bfd1224", size = 299611, upload-time = "2025-11-28T18:36:04.505Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/14/fd/14bea67bbb6f97c2bcbedea283d784fc478946db8bc76d8c407e61219298/pysigma_backend_kusto-1.0.1-py3-none-any.whl", hash = "sha256:8b6a6763a2839b8bc75e333ea2bcb2f3bb07d98b46072a1bef602c1e9b504799", size = 314985, upload-time = "2025-11-28T18:36:03.468Z" },
+]
+
+[[package]]
+name = "pysigma-backend-splunk"
+version = "2.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pysigma" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/57/f2/a7bd243d9d597b52658cfb1c7bea415ffe7cb864cd12c5630e13f026781b/pysigma_backend_splunk-2.1.0.tar.gz", hash = "sha256:ca4d2d0e4c7f766a4daf551489ab20366578163e6ac838fc59bb6d3f2a1423e9", size = 18736, upload-time = "2026-03-22T22:46:44.002Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/38/a2c7d959abcd6690f10d430707be1ed60de3ca406e0bd6af8f59e0a72439/pysigma_backend_splunk-2.1.0-py3-none-any.whl", hash = "sha256:90da654b17c7a396ba23af14a29ed559c562ae5bb60c4ceda47cd9744dd3581c", size = 21094, upload-time = "2026-03-22T22:46:42.687Z" },
 ]
 
 [[package]]

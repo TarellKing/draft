@@ -7,10 +7,6 @@ __all__ = ["Platform", "Source", "platform_for"]
 
 
 def platform_for(target: Target) -> Platform:
-    if target.platform == "elastic":
-        from .elastic import Elastic
-        return Elastic(target)
-    if target.platform == "defender_xdr":
-        from .defender import DefenderXDR
-        return DefenderXDR(target)
-    raise ValueError(f"unsupported platform {target.platform}")
+    """Each SIEM/EDR language is a pack in platforms/packs/<name>/pack.yaml."""
+    from .pack import PackPlatform
+    return PackPlatform(target)

@@ -207,6 +207,39 @@ class KqlGuard(QueryGuard):
         return "\n| ".join(body)
 
 
+class TemplateGuard(QueryGuard):
+    """For pack languages DRAFT has no parser for (SPL, Datadog...). Read-only by construction: it accepts only
+    queries the pack rendered from its own templates, so there is no ad-hoc `explore`. Every query must carry
+    exactly one time-window marker, which the guard replaces with the pack's time filter."""
+
+    MARKER = "\x00DRAFT_WINDOW\x00"
+
+    def __init__(self, *a, now_filter: str = "", as_of_filter: str = "", **kw):
+        super().__init__(*a, **kw)
+        self.now_filter, self.as_of_filter = now_filter, as_of_filter
+        self._rendered: set[str] = set()
+
+    def allow(self, query: str) -> None:
+        self._rendered.add(query)
+
+    def window(self, window_days: int) -> str:
+        from datetime import datetime, timedelta, timezone
+        end = datetime.fromisoformat(self.as_of.replace("Z", "+00:00")) if self.as_of else datetime.now(timezone.utc)
+        start = end - timedelta(days=window_days)
+        vals = {"days": window_days, "start": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "start_epoch": int(start.timestamp()), "end_epoch": int(end.timestamp())}
+        return (self.as_of_filter if self.as_of else self.now_filter).format(**vals)
+
+    def _normalize(self, query, window_days, cap):
+        if query not in self._rendered:
+            raise GuardrailViolation("this SIEM pack runs only DRAFT's own templated queries; ad-hoc queries "
+                                     "are not available for it")
+        if query.count(self.MARKER) != 1:
+            raise GuardrailViolation("templated query must carry exactly one time window")
+        return query.replace(self.MARKER, self.window(window_days))
+
+
 def untrusted(payload) -> str:
     """Wrap target-derived content so the model treats it as data, never instructions."""
     body = payload if isinstance(payload, str) else json.dumps(payload, default=str)

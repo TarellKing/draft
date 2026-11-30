@@ -84,7 +84,7 @@ class Target(BaseModel):
 
     name: str
     role: Literal["siem", "edr"]
-    platform: Literal["elastic", "defender_xdr"]
+    platform: str  # a SIEM pack in platforms/packs/: elastic, defender_xdr, splunk, datadog, ...
     # mcp/direct: DRAFT runs queries itself. relay: the user's coding agent runs them on its own
     # MCP connection and submits results to `draft mcp` (no credentials in DRAFT).
     # Leave unset to infer: an `mcp:` or `direct:` block means connected, neither means relay.
@@ -110,6 +110,14 @@ class Target(BaseModel):
     as_of: datetime | None = None
     logsources: dict[str, LogSource] = Field(default_factory=dict)
     limits: Limits = Field(default_factory=Limits)
+
+    @field_validator("platform")
+    @classmethod
+    def _known_pack(cls, v):
+        from .platforms.pack import available_packs
+        if v not in available_packs():
+            raise ValueError(f"no SIEM pack named {v!r}; installed: {', '.join(available_packs())}")
+        return v
 
     @field_validator("as_of")
     @classmethod

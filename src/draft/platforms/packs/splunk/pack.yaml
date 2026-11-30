@@ -1,0 +1,38 @@
+# Splunk (SPL). Converter: pySigma's Splunk backend with its Windows pipeline (Sysmon / Windows TA field names).
+# Experimental: built and tested against DRAFT's fake SIEM, not yet run against a real Splunk.
+name: splunk
+title: Splunk
+dialect: spl
+status: experimental
+converter:
+  backend: sigma.backends.splunk:SplunkBackend
+  backend_package: pySigma-backend-splunk (SplunkBackend)
+  pipelines:
+    splunk_windows: {package: pySigma-backend-splunk, factory: "sigma.pipelines.splunk:splunk_windows_pipeline"}
+  default_pipelines: [splunk_windows]
+output:
+  pattern: '(?P<condition>.*)'     # pySigma emits the search expression only
+  source: logsource                # `index:` may carry more, e.g. "wineventlog sourcetype=XmlWinEventLog"
+fields: {quote: single, timestamp: _time, host: host, user: user, fleet_source: "*"}
+guard: template      # DRAFT runs only its own rendered queries; no ad-hoc `explore`
+time_filter:
+  now: 'earliest=-{days}d latest=now'
+  as_of: 'earliest={start_epoch} latest={end_epoch}'
+templates:
+  # {f}/{host} are 'quoted' for eval; {*_raw} are bare for stats and search.
+  source: 'search index={index} {window}{filter}{cond}'
+  source_filter: ' ({filter})'
+  source_cond: ' ({cond})'
+  deploy: '{source}'
+  schema: '{source} | head 1'
+  fleet_hosts: 'search index={fleet_source} {window}{fleet_filter} | stats dc({host_raw}) as fleet_hosts'
+  fleet_filter: ' ({filter})'
+  coverage: '{source} | stats count as events, dc({host_raw}) as hosts{field_aggs}'
+  coverage_field: ', count(eval(isnotnull({f}) AND {f}!="")) as f{i}_events, dc(eval(if(isnotnull({f}) AND {f}!="", {host}, null()))) as f{i}_hosts'
+  backtest: '{source} | stats count as hits, dc({host_raw}) as hosts, dc({user_raw}) as users, min(_time) as first_seen, max(_time) as last_seen'
+  top_values: '{source} | stats count as hits, dc({host_raw}) as hosts by {field_raw} | rename {field_raw} as value | sort - hits | head {n}'
+  exclusion: 'NOT {field_raw} IN ({values})'
+  and: '({a}) {b}'
+  list_sources: '| tstats count as events, dc(host) as hosts where index=* {window} by index | sort - events | head 50'
+  source_events: '{source} | stats count as events'
+  sample_values: '{source} | stats count as hits by {field_raw} | rename {field_raw} as value | sort - hits | head {n}'

@@ -1,0 +1,39 @@
+# Elastic (ES|QL). Converter: pySigma's ES|QL backend with Elastic's ECS pipelines.
+name: elastic
+title: Elastic
+dialect: esql
+converter:
+  backend: sigma.backends.elasticsearch:ESQLBackend
+  backend_package: pySigma-backend-elasticsearch (ESQLBackend)
+  pipelines:
+    ecs_windows: {package: pySigma-backend-elasticsearch, factory: "sigma.pipelines.elasticsearch.windows:ecs_windows"}
+    ecs_windows_old: {package: pySigma-backend-elasticsearch, factory: "sigma.pipelines.elasticsearch.windows:ecs_windows_old"}
+  default_pipelines: [ecs_windows]
+output:
+  pattern: '\|\s*where\s+(?P<condition>.*)$'
+  source: logsource
+fields: {quote: backtick, timestamp: "@timestamp", host: host.name, user: user.name, fleet_source: "logs-*"}
+guard: esql          # full ES|QL parser: forced window and row cap, command allowlist; `explore` allowed
+templates:
+  # The rule's source. Missing fields are defined as null so the query runs and they never match.
+  source: 'FROM {index}{absent}{filter}{cond}'
+  absent: ' | EVAL {items}'
+  absent_item: '{f} = TO_STRING(NULL)'
+  source_filter: ' | WHERE {filter}'
+  source_cond: ' | WHERE ({cond})'
+  deploy: '{source}'
+  # LIMIT 1, not 0: some MCP servers lose column names on an empty result. DRAFT keeps only the names.
+  schema: 'FROM {index} | LIMIT 1'
+  fleet_hosts: 'FROM {fleet_source}{fleet_filter} | STATS fleet_hosts = COUNT_DISTINCT({host})'
+  fleet_filter: ' | WHERE {filter}'
+  # Count events, not values, and treat "" as empty (matches Defender's isnotempty()).
+  coverage: '{source} | STATS events = COUNT(*), hosts = COUNT_DISTINCT({host}){field_aggs}'
+  coverage_field: ', f{i}_events = COUNT(*) WHERE {f} IS NOT NULL AND TO_STRING(MV_FIRST({f})) != "", f{i}_hosts = COUNT_DISTINCT({host}) WHERE {f} IS NOT NULL AND TO_STRING(MV_FIRST({f})) != ""'
+  backtest: '{source} | STATS hits = COUNT(*), hosts = COUNT_DISTINCT({host}), users = COUNT_DISTINCT({user}), first_seen = MIN({ts}), last_seen = MAX({ts})'
+  top_values: '{source} | STATS hits = COUNT(*), hosts = COUNT_DISTINCT({host}) BY value = {field} | SORT hits DESC | LIMIT {n}'
+  exclusion: '({field} IS NULL OR {field} NOT IN ({values}))'
+  and: '({a}) AND {b}'
+  # Log-source discovery: index names and counts only (METADATA _index is the one metadata field allowed).
+  list_sources: 'FROM {fleet_source} METADATA _index | STATS events = COUNT(*), hosts = COUNT_DISTINCT({host}) BY index = _index | SORT events DESC | LIMIT 50'
+  source_events: '{source} | STATS events = COUNT(*)'
+  sample_values: '{source} | STATS hits = COUNT(*) BY value = {field} | SORT hits DESC | LIMIT {n}'

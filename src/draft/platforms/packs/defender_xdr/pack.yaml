@@ -1,0 +1,31 @@
+# Microsoft Defender XDR advanced hunting (KQL). Converter: pySigma's Kusto backend, microsoft_xdr pipeline.
+name: defender_xdr
+title: Microsoft Defender XDR
+dialect: kql
+converter:
+  backend: sigma.backends.kusto:KustoBackend
+  backend_package: pySigma-backend-kusto (KustoBackend)
+  pipelines:
+    microsoft_xdr: {package: pySigma-backend-kusto, factory: "sigma.pipelines.microsoftxdr:microsoft_xdr_pipeline"}
+  default_pipelines: [microsoft_xdr]
+output:
+  pattern: '^(?P<table>[^\n]+)\n\s*\|\s*where\s+(?P<condition>.*)$'
+  source: table      # the pipeline picks the table from the rule's logsource
+fields: {quote: kql, timestamp: Timestamp, host: DeviceName, user: AccountName, fleet_source: DeviceInfo}
+guard: kql           # full KQL parser: operator allowlist, no joins/unions/externaldata; `explore` allowed
+schema_tables: "sigma.pipelines.microsoftxdr.tables:MICROSOFT_XDR_TABLES"
+templates:
+  source: '{index}{absent}{cond}'
+  absent: ' | extend {items}'
+  absent_item: "{f} = tostring('')"
+  source_cond: ' | where {cond}'
+  deploy: "{index}\n| where {cond}"
+  schema: '{index} | take 0'
+  fleet_hosts: '{fleet_source}{fleet_filter} | summarize fleet_hosts = dcount({host})'
+  fleet_filter: ' | where {filter}'
+  coverage: '{source} | summarize events = count(), hosts = dcount({host}){field_aggs}'
+  coverage_field: ', f{i}_events = countif(isnotempty({f})), f{i}_hosts = dcountif({host}, isnotempty({f}))'
+  backtest: '{source} | summarize hits = count(), hosts = dcount({host}), users = dcount({user}), first_seen = min({ts}), last_seen = max({ts})'
+  top_values: '{source} | summarize hits = count(), hosts = dcount({host}) by value = tostring({field}) | top {n} by hits desc'
+  exclusion: '(isempty({field}) or {field} !in ({values}))'
+  and: '({a}) and {b}'

@@ -1,0 +1,17 @@
+# Datadog Cloud SIEM / Log Management. Converter: Datadog's pySigma backend (log search syntax).
+# It pins pySigma 0.11, so it runs in its own environment (needs `uv`; first use downloads it).
+# Conversion only for now: the counting queries for Datadog's MCP SQL tool (analyze_datadog_logs) are
+# added once they are checked against a real Datadog MCP. `draft translate` works today.
+name: datadog
+title: Datadog
+dialect: datadog
+status: conversion-only
+converter:
+  backend: sigma.backends.datadog:DatadogBackend
+  backend_package: pySigma-backend-datadog (DatadogBackend)
+  isolated: {packages: ["pysigma-backend-datadog==0.3.1"]}
+output:
+  pattern: '(?P<condition>.*)'
+  source: logsource
+fields: {quote: none, timestamp: timestamp, host: host, user: "@usr.name", fleet_source: "*"}
+guard: template

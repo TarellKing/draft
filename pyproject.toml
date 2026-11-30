@@ -17,6 +17,7 @@ dependencies = [
     "pysigma>=1.5.1",
     "pysigma-backend-elasticsearch>=2.1.1",
     "pysigma-backend-kusto>=1.0.1",
+    "pysigma-backend-splunk>=2.1,<3",
     "pyyaml>=6.0.4",
     "strands-agents>=1.67.0",
 ]

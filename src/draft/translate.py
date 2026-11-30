@@ -14,9 +14,6 @@ from dataclasses import dataclass, field
 
 from sigma.collection import SigmaCollection
 from sigma.exceptions import SigmaError
-from sigma.processing.pipeline import ProcessingItem, ProcessingPipeline
-from sigma.processing.transformations import FieldMappingTransformation
-from sigma.rule import SigmaDetection, SigmaRule
 
 from .platforms import Platform, Source
 from .platforms.base import MissingLogsource
@@ -68,18 +65,6 @@ class Translation:
         return [m for m in self.mappings if m.origin == "translator"]
 
 
-def _mapping_stage(name: str, mapping: dict[str, str], priority: int) -> ProcessingPipeline:
-    return ProcessingPipeline(name=name, priority=priority, items=[
-        ProcessingItem(identifier=name, transformation=FieldMappingTransformation(dict(mapping)))])
-
-
-def _fields(det: SigmaDetection) -> list[str]:
-    out = []
-    for i in det.detection_items:
-        out += _fields(i) if isinstance(i, SigmaDetection) else ([i.field] if i.field else [])
-    return out
-
-
 _COND_TOKEN = re.compile(r"\(|\)|[^\s()]+")
 
 
@@ -113,30 +98,23 @@ def _negated_only(conditions: list[str], names: list[str]) -> set[str]:
     return neg - pos
 
 
-def _groups(rule: SigmaRule) -> tuple[list[str], list[FieldGroup]]:
+def _groups(conditions: list[str], dets: dict[str, tuple[list[str], bool]]) -> tuple[list[str], list[FieldGroup]]:
+    """`dets` is detection name -> (fields after mapping, is a list of alternatives)."""
     fields, groups = [], []
-    dets = rule.detection.detections
-    filters = _negated_only([str(c) for c in rule.detection.condition], list(dets))
-    for name, det in dets.items():
-        fs = list(dict.fromkeys(_fields(det)))
+    filters = _negated_only(conditions, list(dets))
+    for name, (fs, is_alt) in dets.items():
         fields += fs
-        is_alt = len(det.detection_items) > 1 and all(isinstance(i, SigmaDetection) for i in det.detection_items)
         if fs:
             mode = "filter" if name in filters else "any" if is_alt and len(fs) > 1 else "all"
             groups.append(FieldGroup(name, mode, fs))
     return list(dict.fromkeys(fields)), groups
 
 
-def _convert(rule_yaml: str, platform: Platform, extra: list[ProcessingPipeline]):
-    rule = SigmaCollection.from_yaml(rule_yaml).rules[0]
-    pipe = platform.build_pipeline()
-    for p in extra:
-        pipe = pipe + p
-    out = platform.backend(pipe).convert_rule(rule)  # applies mappings to `rule` in place
-    if len(out) != 1:
-        raise ValueError("rule converted to multiple queries; DRAFT expects one")
-    source, cond = platform.split_output(out[0], rule)
-    fields, groups = _groups(rule)
+def _convert(rule_yaml: str, platform: Platform, stages: list[tuple[str, dict, int]]):
+    conditions = [str(c) for c in SigmaCollection.from_yaml(rule_yaml).rules[0].detection.condition]
+    out = platform.convert(rule_yaml, stages)  # pySigma: the pack's pipelines, then DRAFT's mapping stages
+    source, cond = platform.split_output(out.query, out.logsource)
+    fields, groups = _groups(conditions, out.detections)
     return source, cond, fields, groups
 
 
@@ -157,17 +135,17 @@ def translate(rule_yaml: str, platform: Platform, proposed: list[Mapping] | None
         tr.baseline_condition = base_cond
         stages, maps = [], []
         if t.field_mappings:
-            stages.append(_mapping_stage("draft-profile-mappings", t.field_mappings, 100))
+            stages.append(("draft-profile-mappings", dict(t.field_mappings), 100))
             maps += [Mapping(a, b, "profile") for a, b in t.field_mappings.items()]
         if proposed:
-            stages.append(_mapping_stage("draft-translator-mappings", {m.source: m.target for m in proposed}, 110))
+            stages.append(("draft-translator-mappings", {m.source: m.target for m in proposed}, 110))
             maps += proposed
         source, cond, fields, groups = _convert(rule_yaml, platform, stages)
     except MissingLogsource as e:
         tr.supported, tr.unsupported_reason = False, str(e)
         tr.needs_logsource = {"key": e.key, "product": e.product, "category": e.category, "service": e.service}
         return tr
-    except (SigmaError, ValueError) as e:
+    except (SigmaError, ValueError, RuntimeError) as e:
         tr.supported, tr.unsupported_reason = False, str(e).split("\n")[0][:400]
         return tr
 
