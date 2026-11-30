@@ -97,9 +97,9 @@ class QueryGuard:
     def _normalize(self, query: str, window_days: int, cap: int) -> str:  # pragma: no cover
         raise NotImplementedError
 
-    def open(self, purpose: str, query: str, executed_by: str) -> int:
+    def open(self, purpose: str, query: str) -> int:
         self.log.append({"id": len(self.log) + 1, "purpose": purpose, "query": query, "status": "pending",
-                         "executed_by": executed_by, "rows": None, "elapsed_s": None, "error": None})
+                         "rows": None, "elapsed_s": None, "error": None})
         return len(self.log)
 
     def close(self, qid: int, rows: int, elapsed_s: float | None, error: str | None = None) -> None:

@@ -1,6 +1,5 @@
 # DRAFT profile: one SIEM + one EDR. Every rule is assessed on both.
-# A target with an `mcp:` or `direct:` block is connected (DRAFT queries it). Remove the block, or run
-# `draft mcp --relay [target]`, to have your coding agent query it instead.
+# Each target needs an `mcp:` block (DRAFT calls the SIEM's MCP server) or a `direct:` block (its API).
 # `draft probe` checks each connection; `draft translate <rule>` shows pySigma output per target.
 
 model:

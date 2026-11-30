@@ -137,7 +137,7 @@ def to_result(r: TargetRun, status: str) -> TargetResult:
     bt = r.backtest or {}
     return TargetResult(
         name=r.target.name, role=r.target.role, platform=r.target.platform,
-        capability_tier=r.capability_tier, executed_by=r.executed_by, status=status, error=r.error,
+        capability_tier=r.capability_tier, status=status, error=r.error,
         translation=_translation_out(r), window_days=r.window_days, window_note=r.window_note,
         window_label=r.window_label() if r.backtest else None,
         fleet_hosts=r.fleet_hosts, logsource_hosts=r.logsource_hosts,
@@ -154,9 +154,6 @@ def to_result(r: TargetRun, status: str) -> TargetResult:
 
 def assess_target(r: TargetRun, model_cfg: ModelConfig, log: Log) -> TargetResult:
     name = r.target.name
-    if r.adapter is None:
-        r.error = "relay target: its queries are run by your coding agent through `draft mcp`"
-        return to_result(r, "error")
     if r.do_probe()["tier"] < 1:
         r.error = f"capability probe failed: {r.probe.get('error')}"
         return to_result(r, "unreachable")

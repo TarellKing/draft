@@ -89,14 +89,10 @@ class Target(BaseModel):
     name: str
     role: Literal["siem", "edr"]
     platform: str  # a SIEM pack in platforms/packs/: elastic, defender_xdr, splunk, datadog, ...
-    # mcp/direct: DRAFT runs queries itself. relay: the user's coding agent runs them on its own
-    # MCP connection and submits results to `draft mcp` (no credentials in DRAFT).
-    # Leave unset to infer: an `mcp:` or `direct:` block means connected, neither means relay.
-    # `draft mcp --relay [names]` overrides it for one run.
-    connection: Literal["mcp", "direct", "relay"] | None = None
+    # How DRAFT reaches the target: its MCP server (`mcp:`) or its API (`direct:`). Inferred from the block set.
+    connection: Literal["mcp", "direct"] | None = None
     mcp: McpConfig | None = None
     direct: DirectConfig | None = None
-    relay_hint: str | None = None  # e.g. "Run with the elastic MCP tool platform.core.execute_esql"
     # pySigma pipelines to apply, by registry name (see platforms/). Defaults per platform.
     pipelines: list[str] | None = None
     # Field mappings a human approved, applied by pySigma after the platform pipelines.
@@ -136,7 +132,9 @@ class Target(BaseModel):
     @model_validator(mode="after")
     def _infer_connection(self):
         if self.connection is None:
-            self.connection = "mcp" if self.mcp else "direct" if self.direct else "relay"
+            if not (self.mcp or self.direct):
+                raise ValueError(f"target {self.name!r} needs an `mcp:` or `direct:` block (run `draft init`)")
+            self.connection = "mcp" if self.mcp else "direct"
         return self
 
     def logsource_for(self, product: str | None, category: str | None, service: str | None) -> tuple[str, LogSource] | None:
@@ -157,7 +155,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
 class ModelConfig(BaseModel):
-    """Which model runs the agents in `draft assess`. `draft mcp` ignores this (your coding agent is the model).
+    """Which model runs DRAFT's agents in `draft assess`.
 
     provider    anthropic | bedrock | openai | openrouter | ollama | litellm
     model_id    the provider's model name, e.g. claude-opus-5-5, gpt-5, anthropic/claude-opus-5-5 (OpenRouter)
@@ -202,18 +200,6 @@ class Profile(BaseModel):
         if as_of:
             for t in self.targets:
                 t.as_of = Target._utc(datetime.fromisoformat(as_of.replace("Z", "+00:00")))
-
-    def apply_mode(self, relay: list[str] | None) -> None:
-        """`--relay` with no names relays every target; with names, just those."""
-        if relay is None:
-            return
-        names = relay or [t.name for t in self.targets]
-        unknown = set(names) - {t.name for t in self.targets}
-        if unknown:
-            raise KeyError(f"no target named {sorted(unknown)}; have {[t.name for t in self.targets]}")
-        for t in self.targets:
-            if t.name in names:
-                t.connection = "relay"
 
     def target(self, name: str) -> Target:
         for t in self.targets:

@@ -87,7 +87,7 @@ def test_as_of_anchors_both_dialects():
 
 def test_as_of_is_validated():
     from draft.config import Target
-    t = Target(name="x", role="siem", platform="elastic", as_of="2026-07-28")
+    t = Target(name="x", role="siem", platform="elastic", direct={"url": "http://x"}, as_of="2026-07-28")
     assert t.as_of_iso() == "2026-07-28T00:00:00Z"
     with pytest.raises(Exception):
-        Target(name="x", role="siem", platform="elastic", as_of='2026"); DROP')
+        Target(name="x", role="siem", platform="elastic", direct={"url": "http://x"}, as_of='2026"); DROP')

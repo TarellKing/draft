@@ -6,10 +6,7 @@ from .base import SiemAdapter, Table, parse_tabular
 __all__ = ["SiemAdapter", "Table", "parse_tabular", "make_adapter"]
 
 
-def make_adapter(target: Target) -> SiemAdapter | None:
-    """None for relay targets: the coding agent runs their queries."""
-    if target.connection == "relay":
-        return None
+def make_adapter(target: Target) -> SiemAdapter:
     if target.connection == "mcp":
         if not target.mcp:
             raise ValueError(f"target {target.name!r}: connection is 'mcp' but no `mcp:` block is set")

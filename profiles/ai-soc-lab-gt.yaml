@@ -12,7 +12,6 @@ targets:
     direct:
       url: ${ELASTIC_URL}
       api_key: ${ELASTIC_API_KEY}
-    relay_hint: "the elasticsearch MCP server's `esql` tool"
     pipelines: [ecs_windows]
     # The mappings DRAFT's translator proposed (and a human approved) on this lab: it has no .caseless
     # sub-fields. Pinned here so the ground-truth comparison runs without a model.

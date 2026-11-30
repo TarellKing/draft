@@ -77,7 +77,6 @@ class TargetResult(BaseModel):
     role: str
     platform: str
     capability_tier: int
-    executed_by: str = "DRAFT"  # "DRAFT" (DRAFT ran every query) | "agent" (relayed by the user's coding agent)
     status: str  # assessed | unsupported | unreachable | error
     error: str | None = None
     translation: TranslationOut | None = None
@@ -174,9 +173,6 @@ def _bullets(items: list[str]) -> str:
 
 def _target_md(t: TargetResult) -> list[str]:
     L = [f"## {t.name} ({t.role}, {t.platform}) — {t.verdict.value}\n"]
-    L.append("_Queries executed by DRAFT._\n" if t.executed_by == "DRAFT" else
-             "_Relay mode: DRAFT issued every query; your coding agent ran them and supplied the results. "
-             "DRAFT computed every number from those results but could not independently verify them._\n")
     tr = t.translation
     if t.status != "assessed":
         L.append(f"_{t.status}_: {t.error or (tr.unsupported_reason if tr else '')}\n")
@@ -266,9 +262,8 @@ def render_markdown(c: Card) -> str:
     else:
         L.append(f"**Not deployable anywhere yet.** {c.deployment.reason}.\n")
     L.append(f"> {c.summary}\n")
-    L.append("| Target | Role | Verdict | Queries run by |\n|---|---|---|---|")
-    L += [f"| {t.name} | {t.role} | {t.verdict.value} | {'DRAFT' if t.executed_by == 'DRAFT' else 'your agent (relay)'} |"
-          for t in c.targets]
+    L.append("| Target | Role | Verdict |\n|---|---|---|")
+    L += [f"| {t.name} | {t.role} | {t.verdict.value} |" for t in c.targets]
     L.append(f"\nRule `{c.rule_path}` ({c.rule_id or 'no id'}), level {c.level or '-'}, tags {', '.join(c.tags) or '-'}. "
              f"Model {c.model}. Generated {c.generated_at}.\n")
     if c.rule_yaml:

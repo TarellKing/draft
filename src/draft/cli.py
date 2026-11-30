@@ -18,8 +18,6 @@ def _adapters(profile, only=None):
     for t in profile.targets:
         if only and t.name not in only:
             continue
-        if t.connection == "relay":
-            continue
         try:
             out[t.name] = make_adapter(t)
         except Exception as e:  # unreachable target is a finding, not a crash
@@ -53,19 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("probe", help="check each target's connection and capability tier")
     p.add_argument("--profile", default="profiles/lab.yaml")
 
-    m = sub.add_parser("mcp", help="run DRAFT as an MCP server for Claude Code / Codex (use your subscription)")
-    m.add_argument("--profile", default="profiles/lab.yaml")
-    m.add_argument("--transport", default="stdio", choices=["stdio", "streamable-http"])
-    m.add_argument("--cards", default="cards")
-    m.add_argument("--as-of", help="end of the time window (ISO-8601), for historical or replayed data")
-    m.add_argument("--relay", nargs="*", metavar="TARGET",
-                   help="relay these targets (or all, if none named) through your coding agent's own MCP servers")
-
     args = ap.parse_args(argv)
-    if args.cmd == "mcp":
-        from .mcp_server import serve
-        serve(args.profile, args.transport, args.cards, relay=args.relay, as_of=args.as_of)
-        return 0
     profile = load_profile(args.profile)
 
     if args.cmd == "translate":
@@ -89,9 +75,6 @@ def main(argv: list[str] | None = None) -> int:
         from .session import TargetRun
         ads = _adapters(profile)
         for t in profile.targets:
-            if t.name not in ads:
-                print(t.name, json.dumps({"mode": "relay", "note": "no connection details; your coding agent queries it via draft mcp"}))
-                continue
             print(t.name, json.dumps({"mode": f"connected ({t.connection})", **TargetRun(t, ads[t.name], "").do_probe()}))
         return 0
 
@@ -105,11 +88,6 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if args.target:
         profile.targets = [t for t in profile.targets if t.name in args.target]
-    relayed = [t.name for t in profile.targets if t.connection == "relay"]
-    if relayed:
-        print(f"note: {relayed} have no connection details, so only a coding agent can query them "
-              f"(`draft mcp`); `draft assess` will skip them. Add an `mcp:` or `direct:` block to connect.",
-              file=sys.stderr)
 
     from .agent import assess
     from .card import render_markdown

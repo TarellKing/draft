@@ -4,9 +4,8 @@ Every measurement is two steps so two execution modes share the same math:
   issue(kind, query)   → DRAFT guards the query and assigns it an id
   complete(id, table)  → DRAFT parses the result and computes the metrics
 
-- Strands mode: DRAFT runs the query itself between the two steps (`execute`), "executed by DRAFT".
-- Relay mode (MCP server): the user's coding agent runs the query on its own SIEM/EDR MCP and submits
-  the raw result; DRAFT rejects results for queries it never issued. "relayed by agent".
+DRAFT runs the query itself between the two steps (`execute`). `complete` accepts a result only for a query
+DRAFT issued, once.
 
 The Strands tool sets for the translator and analyst sub-agents are at the bottom.
 """
@@ -86,7 +85,6 @@ class TargetRun:
     target: Target
     adapter: SiemAdapter | None
     rule_yaml: str
-    executed_by: str = "DRAFT"
 
     capability_tier: int = 0
     probe: dict = field(default_factory=dict)
@@ -126,7 +124,7 @@ class TargetRun:
               max_rows: int | None = None, meta: dict | None = None) -> Pending:
         days = window_days or self.window_days or self.target.backtest_days
         final = self.guard.check(query, window_days=days, max_rows=max_rows)
-        qid = self.guard.open(purpose, final, self.executed_by)
+        qid = self.guard.open(purpose, final)
         p = Pending(qid, kind, purpose, final, days, meta or {})
         self.pending[qid] = p
         return p
@@ -208,9 +206,7 @@ class TargetRun:
         src = self.translation.source.name
         self.schema_tried = True
         return self.issue("schema", "schema discovery (DRAFT keeps field names only and discards the row)",
-                          self.platform.schema_query(self.translation.source), max_rows=1,
-                          meta={"alt": f"if that fails, run your MCP's index-mapping tool for `{src}` "
-                                       f"(e.g. get_mappings) and submit its output instead"})
+                          self.platform.schema_query(self.translation.source), max_rows=1)
 
     def plan_coverage(self) -> list[Pending]:
         tr = self.require_translation()
