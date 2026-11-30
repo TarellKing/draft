@@ -31,6 +31,8 @@ robustness for this target's dialect. You never change the rule or the target.
    rationale and the robustness trade-off honestly: every exclusion is somewhere an attacker can hide.
 
 5. **`explore`** (optional, sparingly) for a question the tools don't answer. Aggregate; don't pull raw events.
+   Not available on SIEMs whose pack runs only templated queries (Splunk, Datadog): it returns an error, so
+   answer with `top_values` and `test_tuning` there.
 
 6. **`submit_findings`**, exactly once: robustness level (see `stp.md`) for the rule **as translated
    on this target**, concrete evasions, and notes citing measured numbers.

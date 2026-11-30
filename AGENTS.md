@@ -15,9 +15,10 @@ Code orchestrates three Strands sub-agents per run:
 
 Code computes every number, each target's verdict, and the deploy recommendation. A human decides.
 
-`draft mcp` (`src/draft/mcp_server.py`) exposes the same steps as MCP tools so a coding agent plays the three
-roles on the user's subscription. Per target, DRAFT runs queries itself (connected) or hands guarded queries
-to the agent and ingests the raw results (relay). Both modes share `TargetRun.issue()` / `complete()`.
+Everything SIEM-specific is a **pack** (`src/draft/platforms/packs/<name>/pack.yaml`): which pySigma converter
+and pipelines translate a rule, and DRAFT's fixed counting queries in that language. MCP presets
+(`packs/<name>/mcp/*.yaml`) say how to call a SIEM's MCP server. DRAFT always runs queries itself, over the
+SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for the keys.
 
 ## Layout
 
@@ -27,12 +28,13 @@ to the agent and ingests the raw results (relay). Both modes share `TargetRun.is
 | `framework/thresholds.yaml` | Scoring thresholds (machine-readable twin of `metrics.md`) |
 | `src/draft/agent.py` | Orchestration (code) and the three sub-agents |
 | `src/draft/session.py` | Per-target state: issue/complete/ingest, and each sub-agent's tool set |
-| `src/draft/mcp_server.py` | `draft mcp`: MCP tools for coding agents, connected or relay per target |
+| `src/draft/init.py` | `draft init`: interactive setup (connection, tool discovery, log-source checks, model) |
 | `src/draft/translate.py` | pySigma translation + mapping record |
 | `src/draft/scoring.py` | Deterministic scores and verdict |
 | `src/draft/guardrails.py` | Query allowlist, forced time window, row caps, budget, untrusted-data wrapper |
-| `src/draft/platforms/` | Per-dialect pySigma backend/pipelines and metric query templates (Elastic ES\|QL, Defender XDR KQL) |
-| `src/draft/adapters/` | How queries reach a target (MCP, or direct read-only API for labs/CI) |
+| `src/draft/platforms/pack.py` | `PackPlatform`: one class that renders every pack; `isolated.py` runs clashing converters in their own env |
+| `src/draft/platforms/packs/` | SIEM packs (`pack.yaml`) and MCP presets (`mcp/*.yaml`): elastic, defender_xdr, splunk, datadog |
+| `src/draft/adapters/` | How queries reach a target (DRAFT's MCP client, or a direct read-only API) |
 | `profiles/` | Targets (SIEM + EDR) and the model |
 | `rules/` | Plain Sigma rules |
 | `cards/` | Generated cards |
@@ -44,7 +46,8 @@ to the agent and ingests the raw results (relay). Both modes share `TargetRun.is
   pySigma `FieldMappingTransformation` stages, validated against the target's schema.
 - **Numbers come from code.** Never add a path where the model computes or asserts a metric. New metrics
   go in a platform's query templates + `metrics.py`, with a test.
-- **Relay never trusts unissued queries.** Results are accepted only for query ids DRAFT issued, once.
+- **Packs hold counting queries, never detection logic.** A new SIEM is a `pack.yaml` (+ MCP preset) and a
+  fake-SIEM test, not a Python class. A `template` guard pack runs only queries it rendered; keep it that way.
 - **Read-only, always.** Don't add tools that write, deploy, silence or modify anything. Don't give the
   model the MCP client or a raw query tool that bypasses `QueryGuard`.
 - **Keep `framework/*.md` and `thresholds.yaml` in sync** with `scoring.py`.
@@ -62,5 +65,5 @@ uv run pytest
 uv run draft translate rules/windows/process_creation/certutil_remote_download.yml   # offline, no model
 uv run draft probe
 uv run draft assess rules/windows/process_creation/certutil_remote_download.yml
-uv run draft mcp --profile profiles/relay.yaml      # MCP server for Claude Code / Codex
+uv run draft init                                   # interactive setup → profiles/<name>.local.yaml + .env
 ```
