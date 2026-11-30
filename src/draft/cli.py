@@ -34,7 +34,7 @@ def _adapters(profile, only=None):
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="draft", description="Detection Readiness Assessment")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="interactive setup: connect your SIEM/EDR, map log sources, pick a model")
 
@@ -55,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--profile", default="profiles/lab.yaml")
 
     args = ap.parse_args(argv)
+    if args.cmd is None:
+        ap.print_help()
+        print("\nNew here? Start with `draft init` (connect your SIEM/EDR, map log sources, pick a model),\n"
+              "then `draft assess <rule.yml> --profile profiles/<name>.local.yaml`.")
+        return 0
     if args.cmd == "init":
         from .init import Init
         try:

@@ -81,6 +81,7 @@ class Pack(BaseModel):
     time_filter: TimeFilter | None = None
     schema_tables: str | None = None  # "module:ATTR" -> {table: [fields]}
     templates: dict[str, str] = Field(default_factory=dict)
+    setup_hint: str | None = None     # shown by `draft init` when connecting (URL format, auth headers)
 
     REQUIRED: ClassVar[tuple] = ("source", "fleet_hosts", "coverage", "coverage_field", "backtest", "top_values",
                 "exclusion", "and", "deploy", "schema")

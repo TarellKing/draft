@@ -68,6 +68,34 @@ class Setup:
     model: dict = field(default_factory=dict)
 
 
+def explain(e: BaseException) -> str:
+    """The root cause of a connection failure, not the async wrapper around it."""
+    while True:
+        inner = getattr(e, "exceptions", None)
+        if inner:
+            e = inner[0]
+        elif e.__cause__ is not None:
+            e = e.__cause__
+        else:
+            break
+    msg = str(e) or type(e).__name__
+    data = getattr(e, "data", None) or getattr(getattr(e, "error", None), "data", None)
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    hint = ""
+    if status in (401, 403) or any(w in msg.lower() for w in ("unauthor", "forbidden", "401", "403")):
+        hint = " (check the auth header names and keys)"
+    elif status == 404 or "404" in msg:
+        hint = " (check the URL path)"
+    return f"{type(e).__name__}: {msg}{f' — {data}' if data else ''}{f' [HTTP {status}]' if status else ''}{hint}"[:400]
+
+
+def _quiet_libraries() -> None:
+    """MCP/HTTP libraries log full tracebacks on a failed connection; init reports the cause itself."""
+    import logging
+    for name in ("strands", "mcp", "httpx", "httpcore", "anyio"):
+        logging.getLogger(name).setLevel(logging.CRITICAL)
+
+
 def _env_name(*parts: str) -> str:
     return re.sub(r"[^A-Z0-9]+", "_", "_".join(parts).upper()).strip("_")
 
@@ -100,6 +128,7 @@ class Init:
         from .adapters import make_adapter as _make
         from .adapters.mcp import list_tools as _list
         self.io, self.root = io or Prompter(), root
+        _quiet_libraries()
         self.list_tools, self.make_adapter = list_tools or _list, make_adapter or _make
         self.s = Setup()
 
@@ -154,7 +183,16 @@ class Init:
         opts.append(("mcp", "another MCP server (DRAFT finds its query tool)"))
         if t["platform"] in DIRECT:
             opts.append(("direct", "direct API (read-only key)"))
+        from .platforms.pack import load_pack
+        if hint := load_pack(t["platform"]).setup_hint:
+            self.io.say("  " + hint.strip().replace("\n", "\n  "))
         how = self.io.choose("How should DRAFT reach it?", opts)
+        if how == "mcp":
+            while True:
+                if self._custom_mcp(t):
+                    return True
+                if not self.io.confirm("Try again with a different URL, command or headers?", True):
+                    return False
         if how.startswith("preset:"):
             key = how.split(":", 1)[1]
             p = presets[key]
@@ -165,7 +203,7 @@ class Init:
         if how == "direct":
             t["direct"] = {k: self._value(var, k.replace("_", " "), secret) for k, var, secret in DIRECT[t["platform"]]}
             return True
-        return self._custom_mcp(t)
+        return False
 
     def _custom_mcp(self, t: dict) -> bool:
         transport = self.io.choose("MCP transport", [("streamable_http", "HTTP (a URL)"), ("stdio", "a local command")])
@@ -185,7 +223,7 @@ class Init:
         try:
             tools = self.list_tools(self._mcp_config({**m, "query_tool": ""}))
         except Exception as e:
-            self.io.say(f"  ✗ could not connect: {str(e)[:200]}")
+            self.io.say(f"  ✗ could not connect: {explain(e)}")
             return False
         guess = suggest_query_tool(tools)
         if not tools:
@@ -225,7 +263,8 @@ class Init:
             run = TargetRun(self._target_obj(t), self.make_adapter(self._target_obj(t)), "")
             probe = run.do_probe()
         except Exception as e:
-            self.io.say(f"  ✗ {str(e)[:200]}")
+            self.io.say(f"  ✗ {explain(e)}")
+            self.io.say("  kept the target anyway; fix it in the profile and check with `draft probe`")
             return None
         if probe.get("tier", 0) < 1:
             self.io.say(f"  ✗ test query failed: {str(probe.get('error'))[:200]}")
@@ -295,7 +334,7 @@ class Init:
             if not io.confirm("Add another SIEM/EDR?", False):
                 break
         if not self.s.targets:
-            raise SystemExit("no targets configured")
+            raise SystemExit("nothing written: no SIEM/EDR was added")
         self.choose_model()
         return self.write(name)
 

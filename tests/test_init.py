@@ -86,8 +86,8 @@ def test_custom_mcp_finds_the_query_tool_and_time_args(tmp_path):
 
 def test_mcp_without_a_query_tool_is_refused(tmp_path):
     tools = [{"name": "get_alerts", "args": ["limit"], "required": []}]
-    io = Script(["x", choice("datadog", "packs"), "", "", "", "", "https://mcp.example", "n", "n", "n"])
-    with pytest.raises(SystemExit, match="no targets"):
+    io = Script(["x", choice("datadog", "packs"), "", "", "", "", "https://mcp.example", "n", "n", "n", "n"])
+    with pytest.raises(SystemExit, match="no SIEM/EDR"):
         Init(io, list_tools=lambda cfg: tools, root=tmp_path).run()
     assert any("none of its tools takes a query" in m for m in io.out)
 
@@ -97,3 +97,27 @@ def test_suggestions():
     assert suggest_query_tool([{"name": "esql", "args": ["query"], "required": ["query"]}]) == ("esql", "query")
     assert suggest_time_args({"args": ["query", "start_time", "end_time", "limit"]}) == \
         {"start_time": "{start}", "end_time": "{end}"}
+
+
+def test_bare_draft_prints_help_and_points_to_init(capsys):
+    from draft.cli import main
+    assert main([]) == 0
+    assert "draft init" in capsys.readouterr().out
+
+
+def test_connection_failure_shows_the_cause_and_offers_a_retry(tmp_path):
+    calls = []
+
+    def flaky(cfg):
+        calls.append(cfg.url)
+        if len(calls) == 1:
+            raise ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("401 Unauthorized")])
+        return [{"name": "run_query", "args": ["query"], "required": ["query"]}]
+
+    io = Script(["x", choice("datadog", "packs"), "", "", "", "", "https://bad.example", "n",
+                 "y", "", "n", "https://good.example", "n",   # retry: don't reuse the old URL, enter a new one
+                 "", "", *[""] * 8, "n", "5", ""])
+    out = Init(io, list_tools=flaky, root=tmp_path).run()
+    assert any("401 Unauthorized" in m and "auth header" in m for m in io.out)
+    assert not any("TaskGroup" in m for m in io.out)
+    assert load_profile(out).targets[0].mcp.query_tool == "run_query"
