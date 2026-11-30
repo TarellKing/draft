@@ -91,7 +91,9 @@ def main(argv: list[str] | None = None) -> int:
         from .session import TargetRun
         ads = _adapters(profile)
         for t in profile.targets:
-            print(t.name, json.dumps({"mode": f"connected ({t.connection})", **TargetRun(t, ads[t.name], "").do_probe()}))
+            ad = ads[t.name]
+            via = {"via": ad.describe()} if hasattr(ad, "describe") else {}
+            print(t.name, json.dumps({"mode": f"connected ({t.connection})", **via, **TargetRun(t, ad, "").do_probe()}))
         return 0
 
     if getattr(args, "as_of", None):

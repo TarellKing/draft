@@ -51,8 +51,8 @@ class McpConfig(BaseModel):
     # here explicitly wins. `extra_args` values may use {start} {end} {days} {start_epoch} {end_epoch} for
     # MCP tools that take the time range as separate arguments.
     preset: str | None = None
-    query_tool: str
-    query_arg: str = "query"
+    query_tool: str | None = None   # unset: DRAFT picks the tool that takes a query when it connects
+    query_arg: str | None = None    # unset: detected from that tool's arguments
     extra_args: dict = Field(default_factory=dict)
 
 

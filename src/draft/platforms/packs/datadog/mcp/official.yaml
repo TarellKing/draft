@@ -1,0 +1,12 @@
+# Datadog's MCP server, authenticated with an API key + an application key (headers).
+# The application key only needs "MCP Read". Your Datadog org may need the MCP server enabled.
+title: Datadog MCP server
+transport: streamable_http
+url: "${DD_MCP_URL}"
+headers: {DD_API_KEY: "${DD_API_KEY}", DD_APPLICATION_KEY: "${DD_APPLICATION_KEY}"}
+query_tool: analyze_datadog_logs   # its SQL log tool; DRAFT detects the query and time-range arguments
+env:
+  - {name: DD_MCP_URL, label: "Datadog MCP URL (EU: mcp.datadoghq.eu, US3: mcp.us3.datadoghq.com)",
+     default: "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp"}
+  - {name: DD_API_KEY, label: "Datadog API key", secret: true}
+  - {name: DD_APPLICATION_KEY, label: "Datadog application key (MCP Read only)", secret: true}

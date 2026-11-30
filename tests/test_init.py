@@ -1,102 +1,90 @@
-"""`draft init` with scripted answers and a fake SIEM: what it asks, checks and writes."""
+"""`draft init` with scripted answers: it asks only which SIEM, how to reach it, the keys and the model."""
 
 import os
 import stat
 
-import pytest
 from conftest import FakeTarget
 
-from draft.config import load_profile
-from draft.init import Init, Prompter, suggest_query_tool, suggest_time_args
+from draft.adapters.mcp import McpAdapter, pick_query_tool, time_args_of
+from draft.config import McpConfig, load_profile
+from draft.init import Init, Prompter
+
+ORDER = ["elastic", "defender_xdr", "splunk", "datadog"]  # menu order: stable first, then experimental, conversion-only
+
+
+def pack(name):
+    return str(ORDER.index(name) + 1)
 
 
 class Script(Prompter):
     def __init__(self, answers):
-        self.answers, self.out = list(answers), []
+        self.answers, self.out, self.asked = list(answers), [], []
 
     def say(self, msg=""):
         self.out.append(msg)
 
     def ask(self, q, default=""):
+        self.asked.append(q)
         if not self.answers:
             raise AssertionError(f"unexpected question: {q}")
         v = self.answers.pop(0)
         return v if v != "" else default
 
-    secret = lambda self, q: self.ask(q)  # noqa: E731
+    def secret(self, q):
+        return self.ask(q)
 
 
-def choice(name, options):
-    order = ["elastic", "defender_xdr", "splunk", "datadog"]  # stable first, then experimental, conversion-only
-    return str(order.index(name) + 1)
-
-
-def test_elastic_direct_end_to_end(tmp_path, monkeypatch):
-    for v in ("ELASTIC_URL", "ELASTIC_API_KEY", "ANTHROPIC_API_KEY"):
+def clean_env(monkeypatch):
+    for v in ("DD_MCP_URL", "DD_API_KEY", "DD_APPLICATION_KEY", "ANTHROPIC_API_KEY", "ELASTIC_URL",
+              "ELASTIC_API_KEY", "KIBANA_URL"):
         monkeypatch.delenv(v, raising=False)
-    fake = FakeTarget(sources={"logs-sysmon-*": (900_000, 50)})
-    io = Script([
-        "lab", "1",                            # profile name, connect now
-        choice("elastic", "packs"), "", "",    # pack, target name (default), role (default siem)
-        "2",                                   # connection: 1 preset, 2 another MCP, 3 direct -> pick direct
-    ])
-    io.answers = io.answers[:-1] + ["3", "http://es:9200", "sekrit-es",   # direct: url, api key
-              "logs-sysmon-*", 'event.code == "1"',                     # windows/process_creation
-              *[""] * 7,                                                # skip the other log sources
-              "n",                                                      # no more targets
-              "1", "", "sk-ant-test"]                                   # anthropic, default model, key
-    out = Init(io, make_adapter=lambda t: fake, root=tmp_path).run()
-
-    text = out.read_text()
-    assert "sekrit-es" not in text and "sk-ant-test" not in text            # no secrets in the profile
-    env = tmp_path / ".env"
-    assert "ELASTIC_API_KEY=sekrit-es" in env.read_text()
-    assert stat.S_IMODE(os.stat(env).st_mode) == 0o600
-    p = load_profile(out)
-    t = p.targets[0]
-    assert t.connection == "direct" and t.direct.api_key == "sekrit-es"
-    assert t.logsources["windows/process_creation"].index == "logs-sysmon-*"
-    assert p.model.api_key == "sk-ant-test"
-    assert any("✓ connected" in m for m in io.out) and any("logs-sysmon-* (900000)" in m for m in io.out)
 
 
-def test_empty_log_source_is_flagged_and_dropped(tmp_path):
-    fake = FakeTarget(sources={"empty-*": (0, 0)})
-    io = Script(["x", "1", choice("elastic", "packs"), "", "", "3", "http://es", "k",
-                 "empty-*", "", "n",     # no events -> don't keep it
-                 *[""] * 7, "n", "5", ""])  # skip others, no more targets, ollama, default model
-    out = Init(io, make_adapter=lambda t: fake, root=tmp_path).run()
-    assert any("no events" in m for m in io.out)
-    assert load_profile(out).targets[0].logsources == {}
+def test_offline_datadog_writes_named_blank_keys(tmp_path, monkeypatch):
+    clean_env(monkeypatch)
+    io = Script(["work", "2",              # profile name; don't connect now
+                 pack("datadog"), "1",     # Datadog, its MCP preset
+                 "",                       # MCP URL: keep the default
+                 "n", "1"])                # no more targets; anthropic
+    out = Init(io, make_adapter=lambda t: (_ for _ in ()).throw(AssertionError("must not connect")),
+               root=tmp_path).run()
+    env = (tmp_path / ".env").read_text()
+    for line in ("DD_MCP_URL=https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", "DD_API_KEY=\n",
+                 "DD_APPLICATION_KEY=\n", "ANTHROPIC_API_KEY=\n", "# Datadog API key  <- fill in"):
+        assert line in env
+    assert stat.S_IMODE(os.stat(tmp_path / ".env").st_mode) == 0o600
+    assert not any("tool" in q.lower() or "log source" in q.lower() or "index" in q.lower() for q in io.asked)
+    assert any("DD_API_KEY  (Datadog API key)" in m for m in io.out)
+
+    # later: fill .env in by hand; the profile picks the keys up under those names
+    (tmp_path / ".env").write_text(env.replace("DD_API_KEY=\n", "DD_API_KEY=abc\n"))
+    t = load_profile(out).targets[0]
+    assert t.mcp.headers["DD_API_KEY"] == "abc" and t.mcp.query_tool == "analyze_datadog_logs"
+    assert t.logsources == {}
 
 
-def test_custom_mcp_finds_the_query_tool_and_time_args(tmp_path):
-    tools = [{"name": "search_datadog_logs", "args": ["filter", "from", "to"], "required": ["filter"]},
-             {"name": "analyze_datadog_logs", "args": ["sql_query", "from", "to"], "required": ["sql_query"]}]
-    io = Script(["dd", "1", choice("datadog", "packs"), "", "",
-                 "", "", "https://mcp.example", "y", "DD-API-KEY", "ddkey", "n",  # custom MCP over HTTP, one header
-                 "", "", "y",          # suggested tool, suggested arg, let DRAFT fill time args
-                 "source:sysmon", "@EventID:1", *[""] * 7, "n", "5", ""])
-    out = Init(io, list_tools=lambda cfg: tools, root=tmp_path).run()
+def test_live_elastic_direct_connects_and_checks(tmp_path, monkeypatch):
+    clean_env(monkeypatch)
+    io = Script(["lab", "1", pack("elastic"), "2",       # connect now; Elastic; its API directly
+                 "http://es:9200", "sekrit",              # URL, key
+                 "n", "1", "sk-ant"])                     # no more; anthropic + key
+    out = Init(io, make_adapter=lambda t: FakeTarget(), root=tmp_path).run()
+    assert any("✓ test query ran: 1000 hosts" in m for m in io.out)
+    assert "sekrit" not in out.read_text() and "ELASTIC_API_KEY=sekrit" in (tmp_path / ".env").read_text()
+    assert load_profile(out).targets[0].direct.api_key == "sekrit"
+
+
+def test_live_failure_keeps_the_target_and_says_what_to_fix(tmp_path, monkeypatch):
+    clean_env(monkeypatch)
+
+    def refuse(t):
+        raise ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("401 Unauthorized")])
+    io = Script(["x", "1", pack("splunk"), "1", "https://splunk:8089/mcp", "Authorization", "Bearer t", "n", "5"])
+    out = Init(io, make_adapter=refuse, root=tmp_path).run()
+    assert any("401 Unauthorized" in m and "check the keys" in m and "draft probe" in m for m in io.out)
+    assert not any("TaskGroup" in m for m in io.out)
     m = load_profile(out).targets[0].mcp
-    assert (m.query_tool, m.query_arg) == ("analyze_datadog_logs", "sql_query")
-    assert m.extra_args == {"from": "{start}", "to": "{end}"}
-    assert m.headers == {"DD-API-KEY": "ddkey"}
-
-
-def test_mcp_without_a_query_tool_is_refused(tmp_path):
-    tools = [{"name": "get_alerts", "args": ["limit"], "required": []}]
-    io = Script(["x", "1", choice("datadog", "packs"), "", "", "", "", "https://mcp.example", "n", "n", "n", "n"])
-    with pytest.raises(SystemExit, match="no SIEM/EDR"):
-        Init(io, list_tools=lambda cfg: tools, root=tmp_path).run()
-    assert any("none of its tools takes a query" in m for m in io.out)
-
-
-def test_suggestions():
-    assert suggest_query_tool([{"name": "a", "args": ["q2"], "required": []}]) is None
-    assert suggest_query_tool([{"name": "esql", "args": ["query"], "required": ["query"]}]) == ("esql", "query")
-    assert suggest_time_args({"args": ["query", "start_time", "end_time", "limit"]}) == \
-        {"start_time": "{start}", "end_time": "{end}"}
+    assert m.query_tool is None and m.headers == {"Authorization": "Bearer t"}  # DRAFT picks the tool on connect
 
 
 def test_bare_draft_prints_help_and_points_to_init(capsys):
@@ -105,44 +93,31 @@ def test_bare_draft_prints_help_and_points_to_init(capsys):
     assert "draft init" in capsys.readouterr().out
 
 
-def test_connection_failure_shows_the_cause_and_offers_a_retry(tmp_path):
-    calls = []
-
-    def flaky(cfg):
-        calls.append(cfg.url)
-        if len(calls) == 1:
-            raise ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("401 Unauthorized")])
-        return [{"name": "run_query", "args": ["query"], "required": ["query"]}]
-
-    io = Script(["x", "1", choice("datadog", "packs"), "", "", "", "", "https://bad.example", "n",
-                 "y", "", "n", "https://good.example", "n",   # retry: don't reuse the old URL, enter a new one
-                 "", "", *[""] * 8, "n", "5", ""])
-    out = Init(io, list_tools=flaky, root=tmp_path).run()
-    assert any("401 Unauthorized" in m and "auth header" in m for m in io.out)
-    assert not any("TaskGroup" in m for m in io.out)
-    assert load_profile(out).targets[0].mcp.query_tool == "run_query"
+# ------------------------------------------------------------- the MCP adapter picks the tool itself
+TOOLS = [
+    {"name": "delete_logs", "args": ["query"], "required": ["query"], "read_only": False, "destructive": True},
+    {"name": "search_datadog_logs", "args": ["filter", "from", "to"], "required": [], "read_only": True,
+     "destructive": False},
+    {"name": "analyze_datadog_logs", "args": ["sql_query", "from", "to"], "required": ["sql_query"],
+     "read_only": True, "destructive": False},
+    {"name": "get_alerts", "args": ["limit"], "required": [], "read_only": True, "destructive": False},
+]
 
 
-def test_offline_writes_config_with_blank_keys_to_fill_in(tmp_path, monkeypatch):
-    for v in ("DATADOG_MCP_URL", "ANTHROPIC_API_KEY"):
-        monkeypatch.delenv(v, raising=False)
-    def no_network(*a, **k):
-        raise AssertionError("offline setup must not connect")
-    io = Script(["work", "2",                                  # profile name, offline
-                 choice("datadog", "packs"), "", "", "", "",    # pack, name, role, another MCP, HTTP
-                 "",                                            # URL left blank
-                 "n",                                           # no auth headers (the default)
-                 "analyze_datadog_logs", "", "from,to",         # tool, query arg (default), time args
-                 "source:sysmon", "@EventID:1", *[""] * 7,
-                 "n", "1", ""])                                 # no more targets, anthropic, default model
-    out = Init(io, list_tools=no_network, make_adapter=no_network, root=tmp_path).run()
-    env = (tmp_path / ".env").read_text()
-    assert "DATADOG_MCP_URL=\n" in env and "ANTHROPIC_API_KEY=\n" in env and "<- fill in" in env
-    m = load_profile(out).targets[0].mcp
-    assert (m.query_tool, m.query_arg, m.headers) == ("analyze_datadog_logs", "query", {})
-    assert m.extra_args == {"from": "{start}", "to": "{end}"}
-    assert any("Fill in these blank values" in x and "DATADOG_MCP_URL" in x for x in io.out)
+def test_picks_the_read_only_query_tool_never_a_destructive_one():
+    assert pick_query_tool(TOOLS) == ("analyze_datadog_logs", "sql_query")
+    assert pick_query_tool([TOOLS[0], TOOLS[3]]) is None
+    assert time_args_of(TOOLS[2]) == {"from": "{start}", "to": "{end}"}
 
-    # later: the user fills .env in by hand and the profile picks it up
-    (tmp_path / ".env").write_text(env.replace("DATADOG_MCP_URL=", "DATADOG_MCP_URL=https://mcp.example"))
-    assert load_profile(out).targets[0].mcp.url == "https://mcp.example"
+
+def test_adapter_resolves_tool_argument_and_time_args():
+    cfg = McpAdapter._resolve(McpConfig(url="http://x"), TOOLS)
+    assert (cfg.query_tool, cfg.query_arg, cfg.extra_args) == ("analyze_datadog_logs", "sql_query",
+                                                               {"from": "{start}", "to": "{end}"})
+    pinned = McpAdapter._resolve(McpConfig(url="http://x", query_tool="analyze_datadog_logs", extra_args={}), TOOLS)
+    assert pinned.extra_args == {}  # explicitly set: kept as is
+    import pytest
+    with pytest.raises(RuntimeError, match="has no tool"):
+        McpAdapter._resolve(McpConfig(url="http://x", query_tool="nope"), TOOLS)
+    with pytest.raises(RuntimeError, match="takes a query"):
+        McpAdapter._resolve(McpConfig(url="http://x"), [TOOLS[3]])

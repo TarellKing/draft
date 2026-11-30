@@ -34,19 +34,29 @@ draft translate rules/windows/process_creation/certutil_remote_download.yml --pr
 draft assess    rules/windows/process_creation/certutil_remote_download.yml --profile profiles/<name>.local.yaml
 ```
 
-`draft init` asks, for each SIEM/EDR:
+`draft init` asks only what you have to answer: which SIEM/EDR, how DRAFT reaches it (a shipped MCP preset,
+its API, or any other MCP server), the keys, and the model. Choose **"No"** at "Enter keys and connect now?"
+to set up without credentials. Every key is then written to `.env` under a fixed name with a label, blank
+for you to fill in later:
 
-1. **Which one:** it lists the installed SIEM packs.
-2. **How DRAFT reaches it:** a shipped MCP preset, any other MCP server, or the vendor's API. For another MCP
-   server, DRAFT connects, lists its tools, suggests the one that runs a query and which argument holds the
-   query, and offers to fill time-range arguments. An MCP server with no query tool can't be used, and
-   `draft init` says so.
-3. **Keys:** read-only keys go in a `.env` (chmod 600, gitignored). The profile only references them as `${VAR}`.
-4. **Where your log sources live:** for example, `windows/process_creation` maps to an index plus a filter.
-   DRAFT counts the events in each mapping and warns about any that have none.
+```
+# Datadog API key  <- fill in
+DD_API_KEY=
+# Datadog application key (MCP Read only)  <- fill in
+DD_APPLICATION_KEY=
+```
 
-Then it asks for the model provider and key. The profile is written to `profiles/<name>.local.yaml`, which is
-gitignored.
+The profile goes to `profiles/<name>.local.yaml` and the keys to `.env` (chmod 600). Both are gitignored, and the
+profile only references the keys as `${VAR}`.
+
+DRAFT works out the rest itself:
+
+- **The query tool:** when it connects to an MCP server, DRAFT lists the tools and picks the one that takes a
+  query, preferring read-only tools and never a destructive one. It also detects that tool's query and
+  time-range arguments. `draft probe` shows what it picked. To override it, set `query_tool` in the profile.
+- **Your log sources:** the translator agent finds where each Sigma log source lives during `draft assess`,
+  checks the data has events, and lists each mapping on the card for you to approve. Pin approved mappings
+  under `logsources:` in the profile to skip that step next time.
 
 `draft translate` runs offline: no model and no queries. It uses the same pySigma converters as
 `sigma convert`, so you don't need sigma-cli.

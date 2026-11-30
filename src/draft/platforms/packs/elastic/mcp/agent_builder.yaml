@@ -5,4 +5,6 @@ url: "${KIBANA_URL}/api/agent_builder/mcp"
 headers: {Authorization: "ApiKey ${ELASTIC_API_KEY}"}
 query_tool: platform.core.execute_esql
 query_arg: query
-env: [KIBANA_URL, ELASTIC_API_KEY]     # what `draft init` asks for
+env:
+  - {name: KIBANA_URL, label: "Kibana URL, e.g. https://my-deployment.kb.us-east-1.aws.elastic.cloud"}
+  - {name: ELASTIC_API_KEY, label: "Elastic API key (read-only role)", secret: true}

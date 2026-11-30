@@ -15,9 +15,3 @@ output:
   source: logsource
 fields: {quote: none, timestamp: timestamp, host: host, user: "@usr.name", fleet_source: "*"}
 guard: template
-setup_hint: |
-  Datadog MCP: pick "another MCP server", then
-    URL: https://mcp.datadoghq.com/api/unstable/mcp-server/mcp  (EU: mcp.datadoghq.eu; US3: mcp.us3.datadoghq.com)
-    two headers: DD_API_KEY = an API key, DD_APPLICATION_KEY = an application key with only "MCP Read"
-  Your org may need to be enabled for Datadog's MCP server. If the server rejects the headers, try
-  DD-API-KEY / DD-APPLICATION-KEY.
