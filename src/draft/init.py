@@ -65,6 +65,7 @@ class Prompter:
 class Setup:
     targets: list[dict] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)   # var -> what it is, written as a comment in .env
     model: dict = field(default_factory=dict)
 
 
@@ -131,12 +132,18 @@ class Init:
         _quiet_libraries()
         self.list_tools, self.make_adapter = list_tools or _list, make_adapter or _make
         self.s = Setup()
+        self.offline = False   # write the config only: no connections, keys left blank in .env
 
     # ---------------------------------------------------------------- secrets
     def _value(self, var: str, label: str, secret: bool | None = None) -> str:
-        """Ask for a value, store it in .env, return the ${VAR} reference for the profile."""
+        """Ask for a value, store it in .env, return the ${VAR} reference for the profile.
+        Offline: secrets aren't asked at all, and anything left blank is written to .env to fill in later."""
+        self.s.labels[var] = label
         have = os.environ.get(var) or self.s.env.get(var)
         hidden = _is_secret(var) if secret is None else secret
+        if self.offline:
+            self.s.env[var] = "" if hidden else self.io.ask(f"{label} ({var}) — blank to fill in later in .env")
+            return f"${{{var}}}"
         if have and self.io.confirm(f"{label}: use the {var} already set", True):
             self.s.env.setdefault(var, have)
             return f"${{{var}}}"
@@ -187,6 +194,8 @@ class Init:
         if hint := load_pack(t["platform"]).setup_hint:
             self.io.say("  " + hint.strip().replace("\n", "\n  "))
         how = self.io.choose("How should DRAFT reach it?", opts)
+        if how == "mcp" and self.offline:
+            return self._custom_mcp_offline(t)
         if how == "mcp":
             while True:
                 if self._custom_mcp(t):
@@ -205,20 +214,36 @@ class Init:
             return True
         return False
 
-    def _custom_mcp(self, t: dict) -> bool:
+    def _mcp_endpoint(self, t: dict) -> dict:
         transport = self.io.choose("MCP transport", [("streamable_http", "HTTP (a URL)"), ("stdio", "a local command")])
         m: dict = {"transport": transport}
         if transport == "streamable_http":
             m["url"] = self._value(_env_name(t["name"], "MCP_URL"), "MCP server URL", False)
             headers = {}
-            while self.io.confirm("Add an auth header (e.g. DD-API-KEY, Authorization)?", not headers):
+            while self.io.confirm("Add an auth header? (none by default; you can add them to the profile later)", False):
                 h = self.io.ask("Header name")
                 if h:
-                    headers[h] = self._value(_env_name(t["name"], h), f"value for {h}", True)
+                    headers[h] = self._value(_env_name(t["name"], h), f"value for header {h}", True)
             m["headers"] = headers
         else:
             cmd = self.io.ask("Command (e.g. npx -y @vendor/mcp-server)").split()
-            m["command"], m["args"] = cmd[0], cmd[1:]
+            m["command"], m["args"] = (cmd[0], cmd[1:]) if cmd else ("TODO_COMMAND", [])
+        return m
+
+    def _custom_mcp_offline(self, t: dict) -> bool:
+        """No connection: ask for the query tool by name instead of discovering it."""
+        m = self._mcp_endpoint(t)
+        m["query_tool"] = self.io.ask("Name of its tool that runs a query (blank to fill in later)") or "TODO_QUERY_TOOL"
+        m["query_arg"] = self.io.ask("Argument that holds the query", "query")
+        names = [x.strip() for x in self.io.ask("Time-range argument names, if it takes them (e.g. from,to; "
+                                                 "blank for none)").split(",") if x.strip()]
+        if names:
+            m["extra_args"] = dict(zip(names, ["{start}", "{end}"]))
+        t["mcp"] = m
+        return True
+
+    def _custom_mcp(self, t: dict) -> bool:
+        m = self._mcp_endpoint(t)
         self.io.say("  connecting to list its tools...")
         try:
             tools = self.list_tools(self._mcp_config({**m, "query_tool": ""}))
@@ -256,6 +281,8 @@ class Init:
 
     def _probe(self, t: dict, pack):
         from .session import TargetRun
+        if self.offline:
+            return None
         if not pack.measurable():
             self.io.say("  skipping the connection test: this pack has no counting queries yet")
             return None
@@ -327,6 +354,10 @@ class Init:
         io = self.io
         io.say("DRAFT setup: connect your SIEM/EDR (read-only keys), map log sources, pick a model.\n")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", io.ask("Profile name", "mine"))
+        self.offline = io.choose("Connect to your SIEM/EDR now?", [
+            ("live", "Yes: enter keys now; DRAFT connects and checks each step"),
+            ("offline", "No: just write the config. Keys are left blank in .env to fill in later"),
+        ]) == "offline"
         while True:
             t = self.add_target()
             if t:
@@ -348,15 +379,25 @@ class Init:
                 if "=" in line and not line.lstrip().startswith("#"):
                     k, v = line.split("=", 1)
                     existing[k.strip()] = v.strip()
-        merged = {**existing, **{k: v for k, v in self.s.env.items() if v}}
-        env_path.write_text("# DRAFT secrets, written by `draft init`. Never commit this file.\n"
-                            + "".join(f"{k}={v}\n" for k, v in merged.items()))
+        lines = ["# DRAFT settings and secrets, written by `draft init`. Never commit this file.",
+                 "# Fill in any blank values, then run `draft probe`.", ""]
+        for k, v in {**existing, **self.s.env}.items():
+            value = v or existing.get(k, "")
+            if k in self.s.labels:
+                lines.append(f"# {self.s.labels[k]}{'' if value else '  <- fill in'}")
+            lines.append(f"{k}={value}")
+        env_path.write_text("\n".join(lines) + "\n")
         os.chmod(env_path, 0o600)
+        blank = [k for k, v in self.s.env.items() if not (v or existing.get(k))]
         out = self.root / "profiles" / f"{name}.local.yaml"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("# Written by `draft init`. Secrets are in the env_file, not here.\n"
                        + yaml.safe_dump(profile, sort_keys=False))
-        self.io.say(f"\n✓ wrote {out} and {env_path} (chmod 600)\n\nNext:\n"
+        todo = [f"  {x}" for x in yaml.safe_dump(profile).splitlines() if "TODO_" in x]
+        self.io.say(f"\n✓ wrote {out} and {env_path} (chmod 600)"
+                    + (f"\n\nFill in these blank values in {env_path}:\n  " + ", ".join(blank) if blank else "")
+                    + (f"\nand replace the TODO_ values in {out}:\n" + "\n".join(todo) if todo else "")
+                    + "\n\nNext:\n"
                     f"  draft probe --profile {out}\n"
                     f"  draft translate <rule.yml> --profile {out}\n"
                     f"  draft assess <rule.yml> --profile {out}")
