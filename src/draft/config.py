@@ -47,6 +47,10 @@ class McpConfig(BaseModel):
     command: str | None = None
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
+    # A shipped preset (platforms/packs/<platform>/mcp/<name>.yaml) fills the fields below; anything set
+    # here explicitly wins. `extra_args` values may use {start} {end} {days} {start_epoch} {end_epoch} for
+    # MCP tools that take the time range as separate arguments.
+    preset: str | None = None
     query_tool: str
     query_arg: str = "query"
     extra_args: dict = Field(default_factory=dict)
@@ -218,7 +222,34 @@ class Profile(BaseModel):
         raise KeyError(f"no target named {name!r}; have {[t.name for t in self.targets]}")
 
 
+PRESET_KEYS = ("transport", "url", "headers", "command", "args", "env", "query_tool", "query_arg", "extra_args")
+
+
+def mcp_preset(platform: str, name: str) -> dict:
+    from .platforms.pack import PACKS_DIR
+    path = PACKS_DIR / platform / "mcp" / f"{name}.yaml"
+    if not path.exists():
+        have = sorted(p.stem for p in (PACKS_DIR / platform / "mcp").glob("*.yaml"))
+        raise ValueError(f"no MCP preset {name!r} for {platform}; available: {have or 'none'}")
+    return yaml.safe_load(path.read_text())
+
+
+def mcp_presets(platform: str) -> dict[str, dict]:
+    from .platforms.pack import PACKS_DIR
+    return {p.stem: yaml.safe_load(p.read_text()) for p in sorted((PACKS_DIR / platform / "mcp").glob("*.yaml"))}
+
+
+def _apply_presets(data: dict) -> dict:
+    """Merge each target's MCP preset under its explicit settings, before ${VAR} expansion."""
+    for t in data.get("targets", []):
+        m = t.get("mcp")
+        if isinstance(m, dict) and m.get("preset"):
+            preset = mcp_preset(t["platform"], m["preset"])
+            t["mcp"] = {**{k: v for k, v in preset.items() if k in PRESET_KEYS and k != "env"}, **m}
+    return data
+
+
 def load_profile(path: str | Path) -> Profile:
-    data = yaml.safe_load(Path(path).read_text())
+    data = _apply_presets(yaml.safe_load(Path(path).read_text()))
     env = {**(_read_env_file(data["env_file"]) if data.get("env_file") else {}), **os.environ}
     return Profile.model_validate(_expand_env(data, env))

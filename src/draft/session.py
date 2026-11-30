@@ -149,12 +149,22 @@ class TargetRun:
     def execute(self, p: Pending) -> dict:
         """Strands mode: run a pending query on DRAFT's own connection."""
         t0 = time.monotonic()
+        kw = {"window": self.window_args(p.window_days)} if getattr(self.adapter, "wants_window", False) else {}
         try:
-            table = self.adapter.run(p.query, self.target.limits.query_timeout_s)
+            table = self.adapter.run(p.query, self.target.limits.query_timeout_s, **kw)
         except Exception as e:
             self.complete(p.id, None, elapsed_s=time.monotonic() - t0, error=str(e))
             raise QueryError(p.id, str(e)) from e
         return self.complete(p.id, table, elapsed_s=time.monotonic() - t0)
+
+    def window_args(self, days: int) -> dict:
+        """The query's time window, for MCP tools that take it as arguments instead of in the query."""
+        from datetime import datetime, timedelta, timezone
+        end = self.target.as_of or datetime.now(timezone.utc)
+        start = end - timedelta(days=days)
+        iso = "%Y-%m-%dT%H:%M:%SZ"
+        return {"start": start.strftime(iso), "end": end.strftime(iso), "days": days,
+                "start_epoch": int(start.timestamp()), "end_epoch": int(end.timestamp())}
 
     def _ingest_error(self, p: Pending, error: str) -> dict:
         if p.kind == "probe":

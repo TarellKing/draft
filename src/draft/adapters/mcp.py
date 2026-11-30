@@ -41,8 +41,14 @@ class McpAdapter(SiemAdapter):
                 "Check `query_tool` in your profile."
             )
 
-    def run(self, query: str, timeout_s: float) -> Table:
-        args = {**self.cfg.extra_args, self.cfg.query_arg: query}
+    @property
+    def wants_window(self) -> bool:
+        """True when the tool takes the time range as arguments (DRAFT then passes the query's window)."""
+        return any(isinstance(v, str) and "{" in v for v in self.cfg.extra_args.values())
+
+    def run(self, query: str, timeout_s: float, window: dict | None = None) -> Table:
+        extra = {k: v.format(**window) if window and isinstance(v, str) else v for k, v in self.cfg.extra_args.items()}
+        args = {**extra, self.cfg.query_arg: query}
         result = self.client.call_tool_sync(
             tool_use_id=f"draft-{uuid.uuid4().hex[:8]}",
             name=self.cfg.query_tool,

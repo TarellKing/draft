@@ -1,0 +1,8 @@
+# Kibana's Agent Builder MCP server. Use an API key with a read-only role on the indices DRAFT reads.
+title: Elastic Agent Builder MCP (Kibana)
+transport: streamable_http
+url: "${KIBANA_URL}/api/agent_builder/mcp"
+headers: {Authorization: "ApiKey ${ELASTIC_API_KEY}"}
+query_tool: platform.core.execute_esql
+query_arg: query
+env: [KIBANA_URL, ELASTIC_API_KEY]     # what `draft init` asks for
