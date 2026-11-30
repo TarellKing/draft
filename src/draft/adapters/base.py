@@ -33,7 +33,16 @@ def parse_tabular(payload) -> Table:
     - ES|QL native: {"columns": [{"name": ..}], "values": [[..]]}
     - Agent Builder style: {"results": [{"type": "esql_results"|"tabular_data", "data": {...}}]}
     - list of dicts: [{"a": 1}, ...]
+    - any of these as a JSON string (MCP tools that return text: {"result": "<json>"})
     """
+    if isinstance(payload, str):
+        import json
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"result is text, not a table: {payload[:200]}") from e
+        if isinstance(payload, str):
+            raise ValueError(f"result is text, not a table: {payload[:200]}")
     if isinstance(payload, dict):
         if "columns" in payload and ("values" in payload or "rows" in payload):
             cols = [c["name"] if isinstance(c, dict) else c for c in payload["columns"]]

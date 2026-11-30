@@ -1,6 +1,7 @@
-"""draft assess <rule.yml> --profile profiles/lab.yaml
-draft translate <rule.yml>    (pySigma only: no model, no queries)
-draft probe"""
+"""draft init                  interactive setup: SIEM/EDR connections, log sources, model
+draft probe --profile P      check each connection
+draft translate <rule.yml>   pySigma only: no model, no queries
+draft assess <rule.yml>      the assessment; writes a card to cards/"""
 
 from __future__ import annotations
 
@@ -35,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="draft", description="Detection Readiness Assessment")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    sub.add_parser("init", help="interactive setup: connect your SIEM/EDR, map log sources, pick a model")
+
     a = sub.add_parser("assess", help="assess one Sigma rule against every target in the profile")
     a.add_argument("rule")
     a.add_argument("--profile", default="profiles/lab.yaml")
@@ -52,6 +55,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--profile", default="profiles/lab.yaml")
 
     args = ap.parse_args(argv)
+    if args.cmd == "init":
+        from .init import Init
+        try:
+            Init().run()
+        except (KeyboardInterrupt, EOFError):
+            print("\ncancelled; nothing written", file=sys.stderr)
+            return 1
+        return 0
     profile = load_profile(args.profile)
 
     if args.cmd == "translate":

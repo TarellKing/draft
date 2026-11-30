@@ -74,3 +74,11 @@ def test_session_passes_the_queries_window_to_tools_that_want_it():
     r.do_probe()
     assert r.adapter.windows == [{"start": "2026-07-27T00:00:00Z", "end": "2026-07-28T00:00:00Z", "days": 1,
                                   "start_epoch": 1785110400, "end_epoch": 1785196800}]
+
+
+def test_tabular_results_returned_as_json_text_are_decoded():
+    from draft.adapters.base import parse_tabular
+    t = parse_tabular({"result": json.dumps({"columns": ["hits"], "values": [[3]]})})
+    assert t.records() == [{"hits": 3}]
+    with pytest.raises(ValueError, match="text, not a table"):
+        parse_tabular({"result": "Found 3 matching logs"})

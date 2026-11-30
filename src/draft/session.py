@@ -63,8 +63,8 @@ class Pending:
 _REQUIRED = {"fleet": ["fleet_hosts"], "coverage": ["events", "hosts"], "population": ["events"],
              "backtest": ["hits", "hosts"], "tuning": ["hits"], "top": ["value", "hits", "hosts"],
              "sources": ["index", "events", "hosts"], "verify_source": ["events"],
-             "sample": ["value", "hits"]}
-_ONE_ROW = {"fleet", "coverage", "population", "backtest", "tuning", "verify_source"}
+             "sample": ["value", "hits"], "events": ["events"]}
+_ONE_ROW = {"fleet", "coverage", "population", "backtest", "tuning", "verify_source", "events"}
 
 
 def _result_problem(p: "Pending", t: Table) -> str | None:
@@ -308,6 +308,12 @@ class TargetRun:
                        meta={"index": src.name, "filter": filter, "reason": reason, "key": need["key"]})
         return p
 
+    def plan_events(self, index: str, filter: str | None) -> Pending:
+        """Event count of a candidate source (used by `draft init` to check a log-source mapping has data)."""
+        src = Source(name=index.strip(), filter=(filter or "").strip() or None)
+        return self.issue("events", f"events in {src.name}", self.platform.source_events(src),
+                          window_days=self.target.backtest_days)
+
     def plan_sample(self, field_name: str) -> Pending:
         tr = self.require_translation()
         self._check_field(field_name)
@@ -426,6 +432,9 @@ class TargetRun:
         self._schema, self.schema_tried, self.coverage = None, False, {}
         self.do_translate()
         return {"accepted": self.proposed_logsource, "translation": self.translation_view()}
+
+    def _ingest_events(self, p, t, el):
+        return {"events": int(t.first().get("events") or 0), "window_days": p.window_days}
 
     def _ingest_sample(self, p, t, el):
         vals = [{"value": None if x.get("value") is None else str(x["value"])[:200], "events": int(x.get("hits") or 0)}

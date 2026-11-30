@@ -16,16 +16,51 @@ from ..config import McpConfig
 from .base import SiemAdapter, Table, parse_tabular
 
 
+def _http_transport(url: str, headers: dict):
+    """Streamable HTTP on either `mcp` line: 1.x takes headers directly, 2.x takes a configured HTTP client."""
+    try:
+        from mcp.client.streamable_http import streamablehttp_client  # mcp 1.x
+        return lambda: streamablehttp_client(url, headers=headers)
+    except ImportError:
+        pass
+    from contextlib import asynccontextmanager
+
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    @asynccontextmanager
+    async def transport():
+        async with create_mcp_http_client(headers=headers) as client, \
+                streamable_http_client(url=url, http_client=client) as streams:
+            yield streams
+    return transport
+
+
 def _transport(cfg: McpConfig):
     if cfg.transport == "streamable_http":
-        from mcp.client.streamable_http import streamablehttp_client
-
-        return lambda: streamablehttp_client(cfg.url, headers=cfg.headers)
+        return _http_transport(cfg.url, cfg.headers)
     from mcp import StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     params = StdioServerParameters(command=cfg.command, args=cfg.args, env=cfg.env or None)
     return lambda: stdio_client(params)
+
+
+def list_tools(cfg: McpConfig) -> list[dict]:
+    """Connect and list the server's tools with their argument names (for `draft init`). Calls nothing."""
+    client = MCPClient(_transport(cfg))
+    client.start()
+    try:
+        out = []
+        for t in client.list_tools_sync():
+            spec = t.tool_spec
+            schema = (spec.get("inputSchema") or {}).get("json") or {}
+            out.append({"name": t.tool_name, "description": (spec.get("description") or "")[:200],
+                        "args": list((schema.get("properties") or {}).keys()),
+                        "required": list(schema.get("required") or [])})
+        return out
+    finally:
+        client.stop(None, None, None)
 
 
 class McpAdapter(SiemAdapter):
