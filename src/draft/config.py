@@ -139,12 +139,45 @@ class Target(BaseModel):
         return None
 
 
+Provider = Literal["anthropic", "bedrock", "openai", "openrouter", "ollama", "litellm"]
+
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
 class ModelConfig(BaseModel):
-    provider: Literal["anthropic", "bedrock", "openai", "ollama", "litellm"] = "anthropic"
+    """Which model runs the agents in `draft assess`. `draft mcp` ignores this (your coding agent is the model).
+
+    provider    anthropic | bedrock | openai | openrouter | ollama | litellm
+    model_id    the provider's model name, e.g. claude-opus-5-5, gpt-5, anthropic/claude-opus-5-5 (OpenRouter)
+    api_key     optional; defaults to the provider's usual env var (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+                OPENROUTER_API_KEY). Use ${VAR} to read another variable; never paste a key into a profile.
+    base_url    any OpenAI-compatible endpoint (vLLM, LM Studio, Groq, Together, Azure OpenAI...)
+                with provider `openai`; also overrides the Anthropic or OpenRouter endpoint.
+    region      AWS region for bedrock (otherwise AWS_REGION / your AWS profile).
+    host        Ollama host (default http://localhost:11434).
+    params      extra provider-specific request params, passed through as-is.
+    """
+
+    provider: Provider = "anthropic"
     model_id: str = "claude-opus-5-5"
     max_tokens: int = 16000
     params: dict = Field(default_factory=dict)
-    host: str | None = None  # ollama
+    api_key: str | None = None
+    base_url: str | None = None
+    region: str | None = None
+    host: str | None = None
+
+    def override(self, spec: str) -> "ModelConfig":
+        """Apply a `--model provider:model_id` override. Switching provider drops provider-specific settings
+        (params, endpoint, key), since e.g. Anthropic's `output_config` would be rejected by OpenAI."""
+        provider, _, model_id = spec.partition(":")
+        if provider not in Provider.__args__:  # type: ignore[attr-defined]
+            raise ValueError(f"unknown provider {provider!r}; use one of {', '.join(Provider.__args__)}")  # type: ignore[attr-defined]
+        if not model_id:
+            raise ValueError(f"--model needs a model id, e.g. {provider}:<model>")
+        if provider == self.provider:
+            return self.model_copy(update={"model_id": model_id})
+        return ModelConfig(provider=provider, model_id=model_id, max_tokens=self.max_tokens)  # type: ignore[arg-type]
 
 
 class Profile(BaseModel):

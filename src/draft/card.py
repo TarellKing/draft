@@ -66,6 +66,10 @@ class TranslationOut(BaseModel):
     absent_fields: list[str] = []
     accepted_gaps: dict[str, str] = {}
     translator_notes: str | None
+    query: str | None = None          # the full converted query, as it would be deployed
+    logsource: dict | None = None     # translator-discovered index, with DRAFT's verification
+    pysigma_query: str | None = None  # pySigma's query when it failed here and the model corrected it
+    query_fix: dict | None = None
 
 
 class TargetResult(BaseModel):
@@ -86,6 +90,8 @@ class TargetResult(BaseModel):
     field_coverage: list[FieldCoverage] = []
     hits: int | None = None
     hits_per_1k_hosts_per_day: float | None = None
+    hits_per_day: float | None = None
+    hostless: bool = False
     distinct_hosts: int | None = None
     distinct_users: int | None = None
     tuning_fields: list[TuningField] = []
@@ -133,6 +139,7 @@ class Card(BaseModel):
     deployment: Deployment
     ads: Ads
     summary: str
+    rule_yaml: str = ""
 
 
 _RANK = {Verdict.READY: 0, Verdict.TUNE_FIRST: 1, Verdict.NEEDS_DATA: 1, Verdict.INCONCLUSIVE: 2, Verdict.NOT_READY: 3}
@@ -186,6 +193,11 @@ def _target_md(t: TargetResult) -> list[str]:
 
     L.append("**Translation** (pySigma)\n")
     L.append(f"- Backend: {tr.backend}; pipelines: {', '.join(tr.pipelines)}; source: `{tr.source}`")
+    if tr.logsource and tr.logsource.get("status") == "verified":
+        ls, v = tr.logsource, tr.logsource["verification"]
+        L.append(f"- Log source `{ls['key']}` → `{ls['index']}`{' where `' + ls['filter'] + '`' if ls.get('filter') else ''} "
+                 f"(**proposed by translator, needs approval**; verified: {v['events']} events "
+                 f"in {v['window_days']} days, q{v['evidence']}): {ls['reason']}")
     for m in tr.mappings:
         tag = "approved in profile" if m.origin == "profile" else "**proposed by translator, needs approval**"
         L.append(f"- Mapping `{m.source}` → `{m.target}` ({tag}){': ' + m.reason if m.reason else ''}"
@@ -198,16 +210,33 @@ def _target_md(t: TargetResult) -> list[str]:
         L.append(f"- Blind: `{f}` has no equivalent on this target ({why})")
     if tr.translator_notes:
         L.append(f"- Translator notes: {tr.translator_notes}")
-    L.append(f"\n```\n{tr.condition}\n```\n")
+    if tr.query_fix:
+        qf = tr.query_fix
+        L.append(f"\n**pySigma's query fails on {t.name}:** {qf['pysigma_error'][:300]}\n")
+        L.append(f"```\n{tr.pysigma_query}\n```\n")
+        state = {"ran": "runs here", "failed": f"**also fails**: {qf.get('error', '')[:200]}",
+                 "proposed": "not run"}[qf["status"]]
+        L.append(f"**Model-corrected query** (**needs approval**; {state}). {qf['reason']}\n")
+        L.append(f"```\n{tr.query}\n```\n")
+    elif tr.query:
+        L.append(f"\n**Converted query** (pySigma; what to deploy on {t.name}; compare with the original rule above):\n")
+        L.append(f"```\n{tr.query}\n```\n")
+    else:
+        L.append(f"\n```\n{tr.condition}\n```\n")
 
-    L.append(f"**Coverage.** Fleet {t.fleet_hosts} hosts; {t.logsource_hosts} send this source ({t.logsource_hosts_pct}%).\n")
+    if t.hostless:
+        L.append("**Coverage.** This source has no host field (identity / SaaS / cloud audit log), so host coverage "
+                 "doesn't apply; field coverage below still does.\n")
+    else:
+        L.append(f"**Coverage.** Fleet {t.fleet_hosts} hosts; {t.logsource_hosts} send this source ({t.logsource_hosts_pct}%).\n")
     L.append("| Field | % events | % hosts | Evidence |\n|---|---|---|---|")
     for f in t.field_coverage:
         L.append(f"| `{f.field}` | {f.events_pct}% | {f.hosts_pct}% | q{f.evidence} |")
 
     if t.hits is not None:
         L.append(f"\n**Backtest** ({t.window_label or str(t.window_days) + ' days'}{', ' + t.window_note if t.window_note else ''}): "
-                 f"{t.hits} hits → **{t.hits_per_1k_hosts_per_day}** per 1k hosts/day; "
+                 + (f"{t.hits} hits → **{t.hits_per_day}** per day (no hosts to normalize by); "
+                    if t.hostless else f"{t.hits} hits → **{t.hits_per_1k_hosts_per_day}** per 1k hosts/day; ") +
                  f"{t.distinct_hosts} hosts, {t.distinct_users} users.")
     for tf in t.tuning_fields:
         L.append(f"\n`{tf.field}`: top-1 {round(tf.top1_share * 100)}%, top-3 {round(tf.top3_share * 100)}% (q{tf.evidence})\n")
@@ -242,6 +271,8 @@ def render_markdown(c: Card) -> str:
           for t in c.targets]
     L.append(f"\nRule `{c.rule_path}` ({c.rule_id or 'no id'}), level {c.level or '-'}, tags {', '.join(c.tags) or '-'}. "
              f"Model {c.model}. Generated {c.generated_at}.\n")
+    if c.rule_yaml:
+        L.append(f"<details><summary>Original Sigma rule</summary>\n\n```yaml\n{c.rule_yaml.strip()}\n```\n</details>\n")
     for t in c.targets:
         L += _target_md(t)
     a = c.ads

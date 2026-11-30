@@ -7,7 +7,7 @@ import re
 from sigma.backends.elasticsearch import ESQLBackend
 
 from ..guardrails import EsqlGuard
-from .base import Platform, Source, lit
+from .base import MissingLogsource, Platform, Source, lit
 
 
 def q(field: str) -> str:
@@ -37,7 +37,7 @@ class Elastic(Platform):
     default_pipelines = ["ecs_windows"]
 
     def backend(self, pipeline):
-        return ESQLBackend(pipeline)
+        return ESQLBackend(pipeline)  # pySigma's backend, unmodified
 
     def split_output(self, query, rule):
         m = re.search(r"\|\s*where\s+(.*)$", query, re.IGNORECASE | re.DOTALL)
@@ -46,16 +46,15 @@ class Elastic(Platform):
         ls = rule.logsource
         match = self.t.logsource_for(ls.product, ls.category, ls.service)
         if not match:
-            raise ValueError(
-                f"target {self.t.name!r} has no logsource mapping for product={ls.product} "
-                f"category={ls.category} service={ls.service}; add one under `logsources:`"
-            )
+            raise MissingLogsource(self.t.name, ls.product, ls.category, ls.service)
         key, src = match
         return Source(name=src.index, filter=src.filter, label=key), m.group(1).strip()
 
     def guard(self):
         lim = self.t.limits
-        return EsqlGuard(lim.max_queries, lim.max_rows, self.ts, as_of=self.t.as_of_iso())
+        indices = {i.strip() for src in [self.fleet_source, *(ls.index for ls in self.t.logsources.values())]
+                   for i in src.split(",") if i.strip()}
+        return EsqlGuard(lim.max_queries, lim.max_rows, self.ts, as_of=self.t.as_of_iso(), indices=indices)
 
     def _base(self, s: Source, extra: str | None = None, absent=()) -> str:
         parts = [f"FROM {s.name}"]
@@ -66,6 +65,23 @@ class Elastic(Platform):
         if extra:
             parts.append(f"WHERE {extra}")
         return " | ".join(parts)
+
+    supports_discovery = True
+
+    def deploy_query(self, s, cond):
+        return self._base(s, f"({cond})")
+
+    def list_sources(self):
+        # Index names and event counts only; METADATA _index is the one metadata field the guard allows.
+        return (f"FROM {self.fleet_source} METADATA _index | STATS events = COUNT(*), "
+                f"hosts = COUNT_DISTINCT({q(self.host)}) BY index = _index | SORT events DESC | LIMIT 50")
+
+    def source_events(self, s):
+        return f"{self._base(s)} | STATS events = COUNT(*)"
+
+    def sample_values(self, s, field, n=20):
+        return (f"{self._base(s)} | STATS hits = COUNT(*) BY value = {q(field)} "
+                f"| SORT hits DESC | LIMIT {int(n)}")
 
     def schema_query(self, s):
         # LIMIT 1, not 0: some MCP servers return rows as JSON objects and lose column names on an
@@ -80,7 +96,10 @@ class Elastic(Platform):
         h = q(self.host)
         aggs = ["events = COUNT(*)", f"hosts = COUNT_DISTINCT({h})"]
         for i, f in enumerate(fields):
-            aggs += [f"f{i}_events = COUNT({q(f)})", f"f{i}_hosts = COUNT_DISTINCT({h}) WHERE {q(f)} IS NOT NULL"]
+            # Count events, not values (COUNT(field) counts each value of a multi-value field), and treat ""
+            # as empty, matching Defender's isnotempty(), so SIEM and EDR coverage are comparable.
+            present = f'{q(f)} IS NOT NULL AND TO_STRING(MV_FIRST({q(f)})) != ""'
+            aggs += [f"f{i}_events = COUNT(*) WHERE {present}", f"f{i}_hosts = COUNT_DISTINCT({h}) WHERE {present}"]
         return f"{self._base(s, absent=absent)} | STATS {', '.join(aggs)}"
 
     def backtest(self, s, cond, absent=()):

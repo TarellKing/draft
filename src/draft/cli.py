@@ -41,7 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("rule")
     a.add_argument("--profile", default="profiles/lab.yaml")
     a.add_argument("--target", action="append", help="only these targets (repeatable)")
-    a.add_argument("--model", help="override model, e.g. anthropic:claude-opus-5-5 or ollama:qwen3")
+    a.add_argument("--model", help="override model as provider:model_id, e.g. anthropic:claude-opus-5-5, openai:gpt-5, "
+                        "openrouter:anthropic/claude-opus-5-5, bedrock:<model-id>, ollama:qwen3")
     a.add_argument("--out", default="cards")
     a.add_argument("--as-of", help="end of the time window (ISO-8601), for historical or replayed data")
 
@@ -97,8 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, "as_of", None):
         profile.apply_as_of(args.as_of)
     if args.model:
-        provider, _, model_id = args.model.partition(":")
-        profile.model.provider, profile.model.model_id = provider, model_id  # type: ignore[assignment]
+        try:
+            profile.model = profile.model.override(args.model)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
     if args.target:
         profile.targets = [t for t in profile.targets if t.name in args.target]
     relayed = [t.name for t in profile.targets if t.connection == "relay"]

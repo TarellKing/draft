@@ -25,7 +25,11 @@ Relay rules (DRAFT enforces most of them):
 
 1. **Start.** `draft_start(rule_path)`. Read each target's `translation` (pySigma output). Run or read the
    coverage queries. A target marked `unsupported` can't express this rule (e.g. no table for the log
-   source); that's a finding, so move on.
+   source); that's a finding, so move on. A target marked **`needs_logsource`** has data DRAFT can search but
+   no index mapped for the rule's logsource yet: do step 0 of `translate.md` (`draft_list_sources` →
+   `draft_propose_logsource`, which DRAFT verifies on the data).
+   If `next` starts with **`stop:`**, the log source has no events in the window: the target is NOT READY,
+   skip steps 2–3 for it and include no findings for it in `draft_finalize`.
 2. **Translator step**, only where `next` says fields are missing or empty. Follow `translate.md`:
    `draft_search_schema` → `draft_check_population` → `draft_propose_mapping`. pySigma applies your
    mapping and DRAFT re-measures coverage. Don't force a mapping that isn't the same data; if nothing is
@@ -47,6 +51,8 @@ Through `draft mcp`, use these instead:
 |---|---|
 | `get_translation`, `get_context` | `draft_start` result / `draft_status` |
 | `search_schema`, `check_population`, `propose_mapping` | `draft_search_schema`, `draft_check_population`, `draft_propose_mapping` |
+| `list_sources`, `propose_logsource`, `sample_values` | `draft_list_sources`, `draft_propose_logsource`, `draft_sample_values` |
+| `propose_query_fix` | `draft_propose_query_fix` (only after pySigma's query failed) |
 | `finish_translation` | `draft_accept_gap` for fields with no equivalent (nothing else needed) |
 | `run_backtest`, `top_values`, `test_tuning`, `explore` | `draft_backtest`, `draft_top_values`, `draft_test_tuning`, `draft_explore` |
 | `submit_findings`, `finalize_card` | one `draft_finalize` call with `findings` per target + `ads` |

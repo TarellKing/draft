@@ -1,0 +1,902 @@
+{
+ "techniques": [
+  "T1105",
+  "T1059.001",
+  "T1027",
+  "T1140",
+  "T1218.011",
+  "T1003.001",
+  "T1047"
+ ],
+ "scenarios": [
+  {
+   "id": "art:T1105:7:dd3b61dd",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "certutil download (urlcache)",
+   "procs": 3,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:8:ffd492e3",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "certutil download (verifyctl)",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:9:a1921cd3",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Windows - BITSAdmin BITS Download",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:10:42dc4460",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Windows - PowerShell Download",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:11:2ca61766",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "OSTAP Worming Activity",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:12:fa5a2759",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "svchost writing a file to a UNC path",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:13:815bef8b",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Download a File with Windows Defender MpCmdRun.exe",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:15:54a4daf1",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "File Download via PowerShell",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:16:5f507e45",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "File download with finger.exe on Windows",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:17:1a02df58",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Download a file with IMEWDBLD.exe",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:18:2b080b99",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Curl Download File",
+   "procs": 5,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:19:635c9a38",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Curl Upload File",
+   "procs": 5,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:20:d239772b",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Download a file with Microsoft Connection Manager Auto-Download",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:21:70f4d07c",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "MAZE Propagation Script",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:22:49845fc1",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Printer Migration Command-Line Tool UNC share folder into a zip file",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:23:54782d65",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Lolbas replace.exe use to copy file",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:24:ed0335ac",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Lolbas replace.exe use to copy UNC file",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:25:6fdaae87",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "certreq download",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:26:97116a3f",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Download a file using wscript",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:28:b1729c57",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Nimgrab - Transfer Files",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:29:c01cad7f",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "iwr or Invoke Web-Request download",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:30:66ee226e",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Arbitrary file download using the Notepad++ GUP.exe binary",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:32:6934c16e",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "File Download with Sqlcmd.exe",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:33:c82b1e60",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Remote File Copy using PSCP",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1105:34:2a4b0d29",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Windows push file using scp.exe",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:35:401667dc",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Windows pull file using scp.exe",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:36:205e676e",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Windows push file using sftp.exe",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:37:3d25f1f2",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Windows pull file using sftp.exe",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1105:38:3dd6a6cf",
+   "source": "atomic-red-team",
+   "technique": "T1105",
+   "name": "Download a file with OneDrive Standalone Updater",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:1:f3132740",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Mimikatz",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:2:a21bb23e",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Run BloodHound from local disk",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:3:bf8c1441",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Run Bloodhound from Memory using Download Cradle",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:4:af1800cf",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Mimikatz - Cradlecraft PsSendKeys",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:5:06a220b6",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Invoke-AppPathBypass",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1059.001:6:388a7340",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Powershell MsXml COM object - with prompt",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1059.001:7:4396927f",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Powershell XML requests",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1059.001:8:8a2ad40b",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Powershell invoke mshta.exe download",
+   "procs": 3,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1059.001:10:fa050f5e",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "PowerShell Fileless Script Execution",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:11:8e5c5532",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "NTFS Alternate Data Stream Access",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:12:7c1acec2",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "PowerShell Session Creation and Use",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:13:686a9785",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "ATHPowerShellCommandLineParameter -Command parameter variations",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:14:1c0a870f",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "ATHPowerShellCommandLineParameter -Command parameter variations with encoded arguments",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:15:86a43bad",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "ATHPowerShellCommandLineParameter -EncodedCommand parameter variations",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:16:0d181431",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "ATHPowerShellCommandLineParameter -EncodedCommand parameter variations with encoded arguments",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:17:a538de64",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "PowerShell Command Execution",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1059.001:18:49eb9404",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "PowerShell Invoke Known Malicious Cmdlets",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:19:1289f78d",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "PowerUp Invoke-AllChecks",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:20:999bff6d",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "Abuse Nslookup with DNS Records",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:21:6a5b2a50",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "SOAPHound - Dump BloodHound Data",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1059.001:22:4099086c",
+   "source": "atomic-red-team",
+   "technique": "T1059.001",
+   "name": "SOAPHound - Build Cache",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:2:a50d5a97",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Execute base64-encoded PowerShell",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:3:450e7218",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Execute base64-encoded PowerShell from Windows Registry",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:4:f8c8a909",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Execution from Compressed File",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1027:5:129edb75",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "DLP Evasion via Sensitive Data in VBA Macro over email",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:6:e2d85e66",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "DLP Evasion via Sensitive Data in VBA Macro over HTTP",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:7:8b3f4ed6",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Obfuscated Command in PowerShell",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:9:7e47ee60",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Snake Malware Encrypted crmlog file",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1027:10:fad04df1",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Execution from Compressed JScript File",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1027:11:6683baf0",
+   "source": "atomic-red-team",
+   "technique": "T1027",
+   "name": "Obfuscated PowerShell Command via Character Array",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1140:1:dc6fe391",
+   "source": "atomic-red-team",
+   "technique": "T1140",
+   "name": "Deobfuscate/Decode Files Or Information",
+   "procs": 3,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1140:2:71abc534",
+   "source": "atomic-red-team",
+   "technique": "T1140",
+   "name": "Certutil Rename and Decode",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1140:11:9f8b1c54",
+   "source": "atomic-red-team",
+   "technique": "T1140",
+   "name": "Expand CAB with expand.exe",
+   "procs": 3,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:1:57ba4ce9",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 execute JavaScript Remote Payload With GetObject",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:2:638730e7",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 execute VBscript command",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:3:32d1cf1b",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 execute VBscript command using Ordinal number",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:4:d91cae26",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 advpack.dll Execution",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:5:5e46a58e",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 ieadvpack.dll Execution",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:6:41fa324a",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 syssetup.dll Execution",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:7:71d771cd",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 setupapi.dll Execution",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:8:22cfde89",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Execution of HTA and VBS Files using Rundll32 and URL.dll",
+   "procs": 3,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:9:9f5d081a",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Launches an executable using Rundll32 and pcwutl.dll",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:10:ae3a8605",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Execution of non-dll using rundll32.exe",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1218.011:11:9fd5a74b",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 with Ordinal Value",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:12:e4c04b6f",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 with Control_RunDLL",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:13:83a95136",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 with desk.cpl",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:14:2d5029f0",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Running DLL with .init extension and function",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:15:f3ad3c5b",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 execute command via FileProtocolHandler",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1218.011:16:8a7f56ee",
+   "source": "atomic-red-team",
+   "technique": "T1218.011",
+   "name": "Rundll32 execute payload by calling RouteTheCall",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:1:0be2230c",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe Memory using ProcDump",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1003.001:2:2536dee2",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe Memory using comsvcs.dll",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:3:7ae7102c",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe Memory using direct system calls and API unhooking",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1003.001:4:dddd4aca",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe Memory using NanoDump",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1003.001:6:453acf13",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Offline Credential Theft With Mimikatz",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1003.001:7:c37bc535",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "LSASS read with pypykatz",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1003.001:8:6502c8f0",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe Memory using Out-Minidump.ps1",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:9:7cede33f",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Create Mini Dump of LSASS.exe using ProcDump",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1003.001:10:66fb0bc1",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Powershell Mimikatz",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:11:9d0072c8",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS with createdump.exe from .Net v5",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:12:86fc3f40",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe using imported Microsoft DLLs",
+   "procs": 2,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:13:47a539d1",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe using lolbin rdrleakdiag.exe",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1003.001:14:eb5adf16",
+   "source": "atomic-red-team",
+   "technique": "T1003.001",
+   "name": "Dump LSASS.exe Memory through Silent Process Exit",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:1:c107778c",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Reconnaissance Users",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:2:5750aa16",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Reconnaissance Processes",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:3:718aebaa",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Reconnaissance Software",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:4:0fd48ef7",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Reconnaissance List Remote Services",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:5:b3bdfc91",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Execute Local Process",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:6:9c8ef159",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Execute Remote Process",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:7:7db7a7f9",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "Create a Process using WMI Query and an Encoded Command",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:8:10447c83",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "Create a Process using obfuscated Win32_Process",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1047:9:00738d2a",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "WMI Execute rundll32",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:10:c510d25b",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "Application uninstall using WMIC",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "art:T1047:11:a3ddaf15",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "Impacket wmiexec.py",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "art:T1047:12:778b54b0",
+   "source": "atomic-red-team",
+   "technique": "T1047",
+   "name": "AveMaria/Warzone program.bat WMIC Process Creation",
+   "procs": 1,
+   "scripts": 1
+  },
+  {
+   "id": "variant:T1105:certutil-uppercase",
+   "source": "variant",
+   "technique": "T1105",
+   "name": "certutil urlcache, upper-case image and flag",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "variant:T1105:certutil-renamed",
+   "source": "variant",
+   "technique": "T1105",
+   "name": "certutil urlcache, binary copied to cu.exe",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "otrf:cmd_bitsadmin_download_psh_script",
+   "source": "otrf",
+   "technique": null,
+   "name": "cmd_bitsadmin_download_psh_script",
+   "procs": 2,
+   "scripts": 0
+  },
+  {
+   "id": "otrf:cmd_mshta_vbscript_execute_psh",
+   "source": "otrf",
+   "technique": null,
+   "name": "cmd_mshta_vbscript_execute_psh",
+   "procs": 3,
+   "scripts": 0
+  },
+  {
+   "id": "otrf:psh_lsass_memory_dump_comsvcs",
+   "source": "otrf",
+   "technique": null,
+   "name": "psh_lsass_memory_dump_comsvcs",
+   "procs": 1,
+   "scripts": 0
+  },
+  {
+   "id": "otrf:psh_powershell_httplistener",
+   "source": "otrf",
+   "technique": null,
+   "name": "psh_powershell_httplistener",
+   "procs": 0,
+   "scripts": 0
+  }
+ ],
+ "counts": {
+  "soclab-gt-sysmon": {
+   "baseline": 1554,
+   "planted": 191,
+   "total": 1745
+  },
+  "soclab-gt-powershell": {
+   "baseline": 233,
+   "planted": 45,
+   "total": 278
+  },
+  "soclab-gt-okta": {
+   "baseline": 750,
+   "planted": 8,
+   "total": 758
+  }
+ }
+}

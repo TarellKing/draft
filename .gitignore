@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 .env
 *.local.yaml
+evals/ground_truth/results/*.json

@@ -26,6 +26,17 @@ class Source:
     label: str = ""
 
 
+class MissingLogsource(ValueError):
+    """The rule's Sigma logsource has no index on this target yet. Discoverable, not a dead end."""
+
+    def __init__(self, target: str, product, category, service):
+        self.product, self.category, self.service = product, category, service
+        self.key = f"{product}/{category or service}" if product and (category or service) else (category or service or product)
+        super().__init__(f"target {target!r} has no logsource mapping for product={product} category={category} "
+                         f"service={service}; the translator can discover one (list_sources -> propose_logsource), "
+                         f"or add it under `logsources:`")
+
+
 class Platform(ABC):
     name: str
     dialect: str
@@ -82,6 +93,23 @@ class Platform(ABC):
     def backtest(self, source: Source, condition: str, absent: list[str] = ()) -> str: ...
     @abstractmethod
     def top_values(self, source: Source, condition: str, field: str, n: int = 10, absent: list[str] = ()) -> str: ...
+
+    @abstractmethod
+    def deploy_query(self, source: Source, condition: str) -> str:
+        """The full converted query: source, source filter and the rule's condition."""
+
+    # ---- log-source discovery (only for platforms whose sources aren't fixed by the pipeline) ----
+    supports_discovery = False
+
+    def list_sources(self) -> str:
+        raise NotImplementedError
+
+    def sample_values(self, source: Source, field: str, n: int = 20) -> str:
+        raise NotImplementedError
+
+    def source_events(self, source: Source) -> str:
+        """Event count only: runs before the source's schema is known, so it names no field."""
+        raise NotImplementedError
 
     def fleet_filter(self, product: str | None) -> str | None:
         return self.t.fleet_filters.get(product) if product else None

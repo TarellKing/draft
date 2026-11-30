@@ -13,6 +13,8 @@ coverage:
 precision:
   # rule hits per 1,000 hosts per day, over the backtest window
   hits_per_1k_hosts_per_day: { high: 5, medium: 50 }   # above medium = low
+  # sources with no host field (Okta, CloudTrail, Entra ID audit): hits per day across the whole source
+  hits_per_day_hostless: { high: 1, medium: 10 }
 
 concentration:
   # one value holding this share of all hits = a single tuning target dominates

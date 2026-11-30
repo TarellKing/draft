@@ -593,6 +593,7 @@ dependencies = [
     { name = "anthropic" },
     { name = "httpx" },
     { name = "mcp" },
+    { name = "openai" },
     { name = "pydantic" },
     { name = "pysigma" },
     { name = "pysigma-backend-elasticsearch" },
@@ -602,17 +603,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-bedrock = [
-    { name = "boto3" },
-]
 litellm = [
     { name = "litellm" },
 ]
 ollama = [
     { name = "ollama" },
-]
-openai = [
-    { name = "openai" },
 ]
 
 [package.dev-dependencies]
@@ -623,12 +618,11 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.14.0" },
-    { name = "boto3", marker = "extra == 'bedrock'" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "litellm", marker = "extra == 'litellm'" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "ollama", marker = "extra == 'ollama'" },
-    { name = "openai", marker = "extra == 'openai'" },
+    { name = "openai", specifier = ">=3.60.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pysigma", specifier = ">=1.5.1" },
     { name = "pysigma-backend-elasticsearch", specifier = ">=2.1.1" },
@@ -636,7 +630,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "strands-agents", specifier = ">=1.67.0" },
 ]
-provides-extras = ["bedrock", "openai", "ollama", "litellm"]
+provides-extras = ["ollama", "litellm"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]

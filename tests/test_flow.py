@@ -116,3 +116,19 @@ def test_tuning_rejects_values_not_seen_in_top_values(profile):
     with pytest.raises(ValueError, match="backslash"):
         r.plan_tuning("process.parent.executable", ["C:\\\\Program Files\\\\Backup\\\\agent.exe"], "r", "t")
     assert r.plan_tuning("process.parent.executable", ["C:\\Program Files\\Backup\\agent.exe"], "r", "t")
+
+
+def test_empty_log_source_stops_before_translator_and_backtest(monkeypatch, profile):
+    calls = []
+    scripted_agents(monkeypatch, calls)
+    elastic = FakeTarget(ls_events=0, ls_hosts=0, field_pct={"process.executable.caseless": 0.0})
+    defender = FakeTarget(hits=20, ls_hosts=990)
+    card = assess(CERTUTIL, profile, {"elastic": elastic, "defender": defender}, log=lambda *_: None)
+
+    # no translator or analyst on the empty source, and no backtest query was sent
+    assert calls == ["defender/analyst", "writer"]
+    assert not any("hits = COUNT(*)" in q for q in elastic.seen)
+    e, d = card.targets
+    assert e.verdict == Verdict.NOT_READY and e.hits is None
+    assert any("no events" in r for r in e.scores.verdict_reasons)
+    assert card.deployment.recommended == ["defender"]

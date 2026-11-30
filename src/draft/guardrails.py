@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 from dataclasses import dataclass, field
@@ -16,30 +17,62 @@ class GuardrailViolation(Exception):
     pass
 
 
-def split_pipes(query: str) -> list[str]:
-    """Split on top-level pipes, ignoring pipes inside quoted strings."""
-    parts, buf, quote = [], [], None
-    i = 0
-    while i < len(query):
+def scan(query: str, dialect: str = "kql") -> tuple[list[str], str]:
+    """Split a query on top-level pipes and return (parts, query_with_strings_blanked).
+
+    Fails closed on anything that could hide code from the checks that follow:
+    comments (a `//` swallows the forced time window and row cap), unterminated strings, pipes nested
+    inside brackets (subqueries that pull in other tables), and multiple statements (`;`).
+    String rules follow each dialect: ES|QL strings are `"..."` (backslash escapes) or `\"\"\"...\"\"\"`
+    (no escapes); KQL strings are `"..."` or `'...'` (backslash escapes), or verbatim `@"..."` (no escapes).
+    """
+    parts, buf, stripped = [], [], []
+    depth, i, n = 0, 0, len(query)
+    while i < n:
         c = query[i]
-        if quote:
-            buf.append(c)
-            if c == "\\" and i + 1 < len(query):
-                buf.append(query[i + 1])
-                i += 1
-            elif c == quote:
-                quote = None
-        elif c in ('"', "'"):
-            quote = c
-            buf.append(c)
+        if dialect == "esql" and query.startswith('"""', i):
+            end = query.find('"""', i + 3)
+            if end < 0:
+                raise GuardrailViolation("unterminated string")
+            buf.append(query[i:end + 3]); stripped.append('""')
+            i = end + 3
+            continue
+        if c == '"' or (c == "'" and dialect == "kql"):
+            verbatim = dialect == "kql" and i > 0 and query[i - 1] in "@"
+            j = i + 1
+            while j < n and query[j] != c:
+                j += 2 if (query[j] == "\\" and not verbatim) else 1
+            if j >= n:
+                raise GuardrailViolation("unterminated string")
+            buf.append(query[i:j + 1]); stripped.append('""')
+            i = j + 1
+            continue
+        if query.startswith("//", i) or query.startswith("/*", i):
+            raise GuardrailViolation("comments are not allowed in queries")
+        if c == "'" or c == ";":
+            raise GuardrailViolation(f"unexpected {c!r} outside a string")
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                raise GuardrailViolation("unbalanced brackets")
         elif c == "|":
-            parts.append("".join(buf).strip())
-            buf = []
-        else:
-            buf.append(c)
+            if depth:
+                raise GuardrailViolation("nested pipelines (subqueries) are not allowed")
+            parts.append("".join(buf).strip()); buf = []; stripped.append("|")
+            i += 1
+            continue
+        buf.append(c); stripped.append(c)
         i += 1
+    if depth:
+        raise GuardrailViolation("unbalanced brackets")
     parts.append("".join(buf).strip())
-    return [p for p in parts if p]
+    return [p for p in parts if p], "".join(stripped)
+
+
+def split_pipes(query: str, dialect: str = "kql") -> list[str]:
+    return scan(query, dialect)[0]
 
 
 @dataclass
@@ -79,16 +112,38 @@ class QueryGuard:
 
 class EsqlGuard(QueryGuard):
     # ES|QL has no write commands today; allowlist anyway so future ones can't slip through.
+    # No ENRICH or LOOKUP JOIN: like KQL joins, they pull in data from outside the target's indices.
     ALLOWED = {"from", "where", "stats", "sort", "limit", "keep", "drop", "eval",
-               "rename", "mv_expand", "dissect", "grok", "enrich", "lookup", "inlinestats"}
+               "rename", "mv_expand", "dissect", "grok", "inlinestats"}
     _LIMIT = re.compile(r"^limit\s+(\d+)$", re.IGNORECASE)
+    _INDEX = re.compile(r"[A-Za-z0-9_*][A-Za-z0-9_.*-]*")
+
+    def __init__(self, *a, indices: set[str] | None = None, **kw):
+        super().__init__(*a, **kw)
+        self.indices = indices  # index names/patterns this target may read; None = any non-system index
+
+    def _check_from(self, head: str) -> None:
+        m = re.match(r"from\s+(.*)$", head, re.IGNORECASE | re.DOTALL)
+        if not m:
+            raise GuardrailViolation("query must start with FROM <index>")
+        sources = m.group(1)
+        meta = re.search(r"\bmetadata\b", sources, re.IGNORECASE)
+        if meta:
+            # Only the index name, for log-source discovery. _id, _source, _version etc. stay blocked.
+            if not re.fullmatch(r"\s*metadata\s+_index\s*", sources[meta.start():], re.IGNORECASE):
+                raise GuardrailViolation("METADATA is not allowed (except METADATA _index)")
+            sources = sources[:meta.start()]
+        for idx in (x.strip() for x in sources.split(",")):
+            if not self._INDEX.fullmatch(idx):  # rejects remote clusters (a:b), date math, system indices (.x)
+                raise GuardrailViolation(f"index {idx!r} is not allowed")
+            if self.indices is not None and not any(fnmatch.fnmatchcase(idx, pat) for pat in self.indices):
+                raise GuardrailViolation(f"index {idx!r} is outside this target's indices {sorted(self.indices)}")
 
     def _normalize(self, query, window_days, cap):
-        parts = split_pipes(query)
-        if not parts or not parts[0].lower().startswith("from "):
+        parts, _ = scan(query, "esql")
+        if not parts:
             raise GuardrailViolation("query must start with FROM <index>")
-        if " metadata " in f" {parts[0].lower()} ":
-            raise GuardrailViolation("METADATA is not allowed")
+        self._check_from(parts[0])
         for p in parts:
             cmd = p.split(None, 1)[0].lower()
             if cmd not in self.ALLOWED:
@@ -125,9 +180,9 @@ class KqlGuard(QueryGuard):
         self.tables = tables
 
     def _normalize(self, query, window_days, cap):
-        if self.DENY.search(_strip_strings(query)):
+        parts, stripped = scan(query, "kql")
+        if self.DENY.search(stripped):
             raise GuardrailViolation("query uses a disallowed KQL operator or management command")
-        parts = split_pipes(query)
         if not parts or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", parts[0]):
             raise GuardrailViolation("query must start with a single table name")
         if self.tables is not None and parts[0] not in self.tables:
@@ -150,10 +205,6 @@ class KqlGuard(QueryGuard):
         else:
             body.append(f"take {cap}")
         return "\n| ".join(body)
-
-
-def _strip_strings(q: str) -> str:
-    return re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', q)
 
 
 def untrusted(payload) -> str:

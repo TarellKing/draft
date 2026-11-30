@@ -51,6 +51,9 @@ class DefenderXDR(Platform):
         cols = _tables().get(s.name)
         return list(cols) if cols else None
 
+    def deploy_query(self, s, cond):
+        return f"{s.name}\n| where {cond}"
+
     def schema_query(self, s):
         return f"{s.name} | take 0"
 

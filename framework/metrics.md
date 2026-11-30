@@ -9,11 +9,23 @@ Thresholds live in `thresholds.yaml` so a team can tune them without touching co
 |---|---|---|
 | Fleet hosts | Distinct hosts sending anything to `fleet_index` in the window | `STATS COUNT_DISTINCT(host)` |
 | Log-source hosts % | Distinct hosts sending the rule's log source ÷ fleet hosts | log-source filter, `COUNT_DISTINCT(host)` |
-| Field events % | Log-source events where the field is non-null ÷ all log-source events | `COUNT(field)` / `COUNT(*)` |
-| Field hosts % | Hosts with ≥1 event where the field is non-null ÷ log-source hosts | `COUNT_DISTINCT(host) WHERE field IS NOT NULL` |
+| Field events % | Log-source events where the field is non-empty (not null, not `""`) ÷ all log-source events | `COUNT(*) WHERE field is non-empty` / `COUNT(*)` |
+| Field hosts % | Hosts with ≥1 event where the field is non-empty ÷ log-source hosts | `COUNT_DISTINCT(host) WHERE field is non-empty` |
 
-**Score:** `fail` if the log source is absent, log-source hosts % < minimum, or any field events % < minimum.
-`medium` if anything is below the ready threshold. Otherwise `high`.
+**Score:** `fail` if the log source is absent, log-source hosts % < minimum, or any required field events % <
+minimum. `medium` if anything is below the ready threshold. Otherwise `high`.
+
+**No data, stop.** If the rule's log source has **zero events** in the backtest window, coverage is `fail`
+(NOT READY) and DRAFT stops for that target: no field mapping (every field would read 0%) and no backtest.
+
+**Sources without hosts** (identity, SaaS, cloud audit logs: Okta, CloudTrail, Entra ID) have events but no
+host field. For them, host coverage doesn't apply (the source only has to be present), field coverage still
+does, and precision is **hits per day** across the source (`precision.hits_per_day_hostless`), since there is
+no fleet to normalize by.
+
+Fields the rule only uses inside a `not` (filters, e.g. `selection and not 1 of filter_*`) are not required: a
+missing filter field means those exclusions never apply, and the backtest already counts the extra hits. They
+appear as a caveat, not as a coverage failure.
 
 Why field **hosts** % matters too: a field can be 99% populated by event count while half the fleet
 (an older Sysmon config, a different agent version) never sends it. That half is a blind spot.

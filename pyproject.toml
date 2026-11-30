@@ -12,6 +12,7 @@ dependencies = [
     "anthropic>=2.14.0",
     "httpx>=0.29.0",
     "mcp>=2.3.0",
+    "openai>=3.60.0",
     "pydantic>=2.14.4",
     "pysigma>=1.5.1",
     "pysigma-backend-elasticsearch>=2.1.1",
@@ -36,7 +37,5 @@ dev = [
 draft = "draft.cli:main"
 
 [project.optional-dependencies]
-bedrock = ["boto3"]
-openai = ["openai"]
 ollama = ["ollama"]
 litellm = ["litellm"]

@@ -67,3 +67,17 @@ def test_alternative_fields_one_missing_is_medium_not_fail():
 def test_alternative_fields_all_missing_is_fail():
     s = base(field_events_pct={"exe": 0.0, "ofn": 10.0}, field_groups=[("any", ["exe", "ofn"])])
     assert s.verdict == Verdict.NOT_READY
+
+
+def test_hostless_source_scores_on_hits_per_day_and_still_checks_fields():
+    from draft.scoring import Level, Verdict, load_thresholds, score
+    t = load_thresholds()
+    s = score(logsource_hosts_pct=0.0, field_events_pct={"okta.event_type": 100.0}, hits_per_1k_hosts_per_day=None,
+              concentration={}, backtest_ran=True, hits=2, hostless=True, hits_per_day=0.29, t=t)
+    assert s.verdict == Verdict.READY and s.coverage == Level.HIGH
+    s = score(logsource_hosts_pct=0.0, field_events_pct={"okta.event_type": 0.0}, hits_per_1k_hosts_per_day=None,
+              concentration={}, backtest_ran=True, hits=0, hostless=True, hits_per_day=0.0, t=t)
+    assert s.verdict == Verdict.NOT_READY  # a missing field still fails, hosts or not
+    s = score(logsource_hosts_pct=0.0, field_events_pct={"f": 100.0}, hits_per_1k_hosts_per_day=None,
+              concentration={}, backtest_ran=True, hits=300, hostless=True, hits_per_day=42.0, t=t)
+    assert s.precision == Level.LOW

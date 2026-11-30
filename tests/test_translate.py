@@ -58,3 +58,22 @@ def test_connection_is_inferred_and_overridable():
     import pytest
     with pytest.raises(KeyError):
         p.apply_mode(["nope"])
+
+
+def test_filter_only_selections_are_not_required_coverage():
+    from draft.translate import _negated_only
+    names = ["selection", "sel_cli", "filter_main_path", "filter_optional_x", "both"]
+    assert _negated_only(["selection and not 1 of filter_*"], names) == {"filter_main_path", "filter_optional_x"}
+    assert _negated_only(["selection and not (filter_main_path or filter_optional_x)"], names) == {
+        "filter_main_path", "filter_optional_x"}
+    assert _negated_only(["not not selection"], names) == set()            # double negation is positive
+    assert _negated_only(["selection and not both", "both"], names) == set()  # used positively somewhere
+
+
+def test_missing_filter_field_is_a_caveat_not_a_coverage_failure():
+    from draft.scoring import Verdict, load_thresholds, score
+    s = score(logsource_hosts_pct=100.0, field_events_pct={"cmd": 100.0, "path": 0.0},
+              hits_per_1k_hosts_per_day=1.0, concentration={}, backtest_ran=True, hits=3,
+              events_per_host_day=50, field_groups=[("all", ["cmd"]), ("filter", ["path"])], t=load_thresholds())
+    assert s.verdict == Verdict.READY
+    assert any("path" in c and "exclusions never apply" in c for c in s.caveats)

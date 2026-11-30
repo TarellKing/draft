@@ -8,6 +8,8 @@ Order of field mapping, all applied BY pySigma (never by editing query text):
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 
 from sigma.collection import SigmaCollection
@@ -17,12 +19,13 @@ from sigma.processing.transformations import FieldMappingTransformation
 from sigma.rule import SigmaDetection, SigmaRule
 
 from .platforms import Platform, Source
+from .platforms.base import MissingLogsource
 
 
 @dataclass
 class FieldGroup:
     selection: str
-    mode: str  # "all": every field required; "any": alternatives, one is enough
+    mode: str  # "all": every field required; "any": alternatives, one is enough; "filter": only under `not`
     fields: list[str]
 
 
@@ -52,6 +55,8 @@ class Translation:
     mappings: list[Mapping] = field(default_factory=list)
     schema: list[str] | None = None
     fields_not_in_schema: list[str] = field(default_factory=list)
+    # Set when the only obstacle is that no index is mapped for the rule's logsource yet.
+    needs_logsource: dict | None = None
 
     @property
     def absent_fields(self) -> list[str]:
@@ -75,14 +80,50 @@ def _fields(det: SigmaDetection) -> list[str]:
     return out
 
 
+_COND_TOKEN = re.compile(r"\(|\)|[^\s()]+")
+
+
+def _negated_only(conditions: list[str], names: list[str]) -> set[str]:
+    """Detection names that the condition only ever uses under `not` (filters).
+
+    A filter's fields aren't telemetry the rule needs: if a filter's field is missing, the filter simply never
+    excludes anything, and the backtest already measures the extra noise that causes."""
+    pos, neg = set(), set()
+
+    def resolve(tok: str) -> list[str]:
+        if tok == "them":
+            return [n for n in names if not n.startswith("_")]
+        rx = re.compile("^" + re.escape(tok).replace(r"\*", ".*") + "$")
+        return [n for n in names if rx.match(n)]
+
+    for cond in conditions:
+        stack, negate_next = [False], False  # negation parity per parenthesis level
+        for tok in _COND_TOKEN.findall(cond):
+            low = tok.lower()
+            if low == "not":
+                negate_next = not negate_next
+            elif tok == "(":
+                stack.append(stack[-1] ^ negate_next); negate_next = False
+            elif tok == ")":
+                stack.pop(); negate_next = False
+            elif low in ("and", "or", "of", "all", "any") or low.isdigit():
+                continue
+            else:
+                (neg if stack[-1] ^ negate_next else pos).update(resolve(tok)); negate_next = False
+    return neg - pos
+
+
 def _groups(rule: SigmaRule) -> tuple[list[str], list[FieldGroup]]:
     fields, groups = [], []
-    for name, det in rule.detection.detections.items():
+    dets = rule.detection.detections
+    filters = _negated_only([str(c) for c in rule.detection.condition], list(dets))
+    for name, det in dets.items():
         fs = list(dict.fromkeys(_fields(det)))
         fields += fs
         is_alt = len(det.detection_items) > 1 and all(isinstance(i, SigmaDetection) for i in det.detection_items)
         if fs:
-            groups.append(FieldGroup(name, "any" if is_alt and len(fs) > 1 else "all", fs))
+            mode = "filter" if name in filters else "any" if is_alt and len(fs) > 1 else "all"
+            groups.append(FieldGroup(name, mode, fs))
     return list(dict.fromkeys(fields)), groups
 
 
@@ -122,6 +163,10 @@ def translate(rule_yaml: str, platform: Platform, proposed: list[Mapping] | None
             stages.append(_mapping_stage("draft-translator-mappings", {m.source: m.target for m in proposed}, 110))
             maps += proposed
         source, cond, fields, groups = _convert(rule_yaml, platform, stages)
+    except MissingLogsource as e:
+        tr.supported, tr.unsupported_reason = False, str(e)
+        tr.needs_logsource = {"key": e.key, "product": e.product, "category": e.category, "service": e.service}
+        return tr
     except (SigmaError, ValueError) as e:
         tr.supported, tr.unsupported_reason = False, str(e).split("\n")[0][:400]
         return tr

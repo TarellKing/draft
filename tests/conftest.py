@@ -17,20 +17,29 @@ class FakeTarget(SiemAdapter):
     """Answers DRAFT's fixed ES|QL and KQL query shapes with canned aggregates."""
 
     def __init__(self, *, fleet=1000, ls_events=500_000, ls_hosts=950, field_pct=None,
-                 hits=4200, top=None, tuned_hits=300, columns=None):
+                 hits=4200, top=None, tuned_hits=300, columns=None, sources=None, fail_on=None):
         self.fleet, self.ls_events, self.ls_hosts = fleet, ls_events, ls_hosts
         self.field_pct = field_pct or {}
         self.hits, self.tuned_hits = hits, tuned_hits
         self.top = top or [["C:\\Program Files\\Backup\\agent.exe", 3800, 12], ["C:\\Windows\\explorer.exe", 300, 200]]
         self.columns = columns
+        self.sources = sources or {}  # index -> (events, hosts), for log-source discovery
+        self.fail_on = fail_on        # queries containing this text fail, like a real dialect error
         self.seen: list[str] = []
 
     def run(self, query: str, timeout_s: float) -> Table:
         self.seen.append(query)
+        if self.fail_on and self.fail_on in query:
+            raise RuntimeError("ES|QL error 400: Invalid pattern for LIKE")
         if "fleet_hosts =" in query:
             return Table(["fleet_hosts"], [[self.fleet]])
+        if "METADATA _index" in query:
+            return Table(["events", "hosts", "index"], [[e, h, i] for i, (e, h) in self.sources.items()])
+        idx = re.match(r"FROM (\S+)", query)
+        if idx and idx.group(1) in self.sources and query.rstrip().split("| LIMIT")[0].rstrip().endswith("STATS events = COUNT(*)"):
+            return Table(["events"], [[self.sources[idx.group(1)][0]]])
         if "events = COUNT(*)" in query or "events = count()" in query:
-            fields = re.findall(r"f(\d+)_events = COUNT\(`([^`]+)`\)", query) or \
+            fields = re.findall(r"f(\d+)_events = COUNT\(\*\) WHERE `([^`]+)`", query) or \
                      re.findall(r"f(\d+)_events = countif\(isnotempty\((?:\['([^']+)'\]|([A-Za-z_]\w*))", query)
             cols, row = ["events", "hosts"], [self.ls_events, self.ls_hosts]
             for m in fields:

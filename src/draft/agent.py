@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -22,7 +23,7 @@ from . import __version__
 from .adapters import SiemAdapter
 from .card import (Ads, Card, MappingOut, TargetResult, TranslationOut,
                    recommend)
-from .config import ModelConfig, Profile
+from .config import OPENROUTER_BASE_URL, ModelConfig, Profile
 from .guardrails import untrusted
 from .metrics import pct
 from .scoring import FRAMEWORK_DIR
@@ -31,22 +32,50 @@ from .session import TargetRun, analyst_tools, translator_tools
 Log = Callable[[str], None]
 
 
+_EXTRA = {"ollama": "ollama", "litellm": "litellm"}  # providers whose SDK is an optional extra
+
+
 def build_model(cfg: ModelConfig):
+    try:
+        return _build_model(cfg)
+    except ImportError as e:
+        extra = _EXTRA.get(cfg.provider)
+        if not extra:
+            raise
+        raise RuntimeError(f"provider {cfg.provider!r} needs an optional dependency: "
+                           f"run `uv sync --extra {extra}` ({e})") from e
+
+
+def _build_model(cfg: ModelConfig):
+    client_args = {k: v for k, v in {"api_key": cfg.api_key, "base_url": cfg.base_url}.items() if v}
     if cfg.provider == "anthropic":
         from strands.models.anthropic import AnthropicModel
-        return AnthropicModel(model_id=cfg.model_id, max_tokens=cfg.max_tokens, params=cfg.params or None)
+        return AnthropicModel(client_args=client_args or None, model_id=cfg.model_id,
+                              max_tokens=cfg.max_tokens, params=cfg.params or None)
     if cfg.provider == "bedrock":
         from strands.models.bedrock import BedrockModel
-        return BedrockModel(model_id=cfg.model_id, max_tokens=cfg.max_tokens, **cfg.params)
-    if cfg.provider == "openai":
+        return BedrockModel(model_id=cfg.model_id, max_tokens=cfg.max_tokens, region_name=cfg.region,
+                            **cfg.params)
+    if cfg.provider in ("openai", "openrouter"):
         from strands.models.openai import OpenAIModel
-        return OpenAIModel(model_id=cfg.model_id, params={"max_tokens": cfg.max_tokens, **cfg.params})
+        if cfg.provider == "openrouter":
+            client_args.setdefault("base_url", OPENROUTER_BASE_URL)
+            client_args.setdefault("api_key", os.environ.get("OPENROUTER_API_KEY"))
+            if not client_args["api_key"]:
+                raise RuntimeError("provider 'openrouter' needs OPENROUTER_API_KEY (or model.api_key in the profile)")
+            limit = {"max_tokens": cfg.max_tokens}
+        else:
+            # OpenAI's reasoning models reject max_tokens; OpenAI-compatible servers (base_url) expect it.
+            limit = {"max_tokens" if cfg.base_url else "max_completion_tokens": cfg.max_tokens}
+        return OpenAIModel(client_args=client_args or None, model_id=cfg.model_id,
+                           params={**limit, **cfg.params})
     if cfg.provider == "ollama":
         from strands.models.ollama import OllamaModel
         return OllamaModel(host=cfg.host or "http://localhost:11434", model_id=cfg.model_id)
     if cfg.provider == "litellm":
         from strands.models.litellm import LiteLLMModel
-        return LiteLLMModel(model_id=cfg.model_id, params={"max_tokens": cfg.max_tokens, **cfg.params})
+        return LiteLLMModel(client_args=client_args or None, model_id=cfg.model_id,
+                            params={"max_tokens": cfg.max_tokens, **cfg.params})
     raise ValueError(f"unknown provider {cfg.provider}")
 
 
@@ -97,7 +126,11 @@ def _translation_out(r: TargetRun) -> TranslationOut | None:
                           baseline_condition=tr.baseline_condition, condition=tr.condition,
                           mappings=[MappingOut(**m.__dict__) for m in tr.mappings],
                           absent_fields=tr.absent_fields, accepted_gaps=r.accepted_gaps,
-                          translator_notes=r.translator_notes)
+                          translator_notes=r.translator_notes,
+                          query=r.platform.deploy_query(tr.source, r.condition()) if tr.supported and tr.source else None,
+                          logsource=r.proposed_logsource,
+                          pysigma_query=r.platform.deploy_query(tr.source, tr.condition) if r.query_fix else None,
+                          query_fix=r.query_fix)
 
 
 def to_result(r: TargetRun, status: str) -> TargetResult:
@@ -111,9 +144,10 @@ def to_result(r: TargetRun, status: str) -> TargetResult:
         logsource_hosts_pct=pct(r.logsource_hosts or 0, r.fleet_hosts) if r.fleet_hosts else None,
         field_coverage=list(r.coverage.values()), hits=bt.get("hits"),
         hits_per_1k_hosts_per_day=bt.get("hits_per_1k_hosts_per_day"),
+        hits_per_day=bt.get("hits_per_day"), hostless=r.hostless(),
         distinct_hosts=bt.get("distinct_hosts"), distinct_users=bt.get("distinct_users"),
         tuning_fields=list(r.tuning_fields.values()), tuning_tests=r.tuning_tests,
-        scores=r.scores() if status == "assessed" and r.coverage else None,
+        scores=r.scores() if status == "assessed" and (r.coverage or r.source_empty()) else None,
         robustness=r.robustness, analyst_notes=r.analyst_notes, query_log=r.guard.log,
     )
 
@@ -128,6 +162,22 @@ def assess_target(r: TargetRun, model_cfg: ModelConfig, log: Log) -> TargetResul
         return to_result(r, "unreachable")
 
     tr = r.do_translate()
+    if not tr.supported and tr.needs_logsource and r.platform.supports_discovery:
+        need = tr.needs_logsource
+        log(f"  [{name}] no index mapped for logsource {need['key']} → translator (discover + verify)")
+        _run_agent(
+            model_cfg,
+            system=(f"You are DRAFT's translator for target `{name}`.\n{_manifest(r)}\n\n"
+                    + _docs("translate.md", f"siem/{r.target.platform}.md", "safety.md")),
+            tools=translator_tools(r),
+            task=(f"No index on `{name}` is mapped for this rule's Sigma logsource {need}. Follow translate.md: "
+                  "list_sources, propose_logsource (DRAFT verifies it has events), then map the rule's fields "
+                  "with search_schema / check_population / sample_values / propose_mapping. Finish with "
+                  "finish_translation."),
+            done=lambda: r.translator_notes is not None,
+            nudge="Call finish_translation now.", log=log, label=f"{name}/translator",
+        )
+        tr = r.translation
     if not tr.supported:
         log(f"  [{name}] pySigma cannot translate this rule: {tr.unsupported_reason}")
         return to_result(r, "unsupported")
@@ -137,8 +187,12 @@ def assess_target(r: TargetRun, model_cfg: ModelConfig, log: Log) -> TargetResul
         r.error = str(e)
         return to_result(r, "error")
 
+    if r.source_empty():
+        log(f"  [{name}] {r.empty_source_reason()}")
+        return to_result(r, "assessed")
+
     gaps = r.needs_translator()
-    if gaps:
+    if gaps and r.translator_notes is None:
         log(f"  [{name}] fields missing or empty after pySigma mapping: {gaps} → translator")
         _run_agent(
             model_cfg,
@@ -218,6 +272,7 @@ def write_card(rule_path: str, rule_yaml: str, results: list[TargetResult], mode
         tags=[str(t) for t in rule.tags], model=f"{model_cfg.provider}:{model_cfg.model_id}",
         generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         targets=results, deployment=deployment, ads=holder["ads"], summary=holder["summary"],
+        rule_yaml=rule_yaml,
     )
 
 

@@ -203,6 +203,9 @@ def build_server(default_profile: str = "profiles/lab.yaml", cards_dir: str = "c
         """Queries DRAFT issues on its own after a result: coverage once the schema is known,
         and widening the backtest window."""
         tr = run.translation
+        if tr and tr.supported and not run.schema_known() and not run.schema_tried and not run.pending:
+            sq = run.plan_schema()
+            return [sq] if sq else run.plan_coverage()
         if tr and tr.supported and run.schema_known() and not run.coverage and not run.pending and \
            run.coverage_issued_for != tuple(tr.fields):
             return run.plan_coverage()
@@ -216,15 +219,33 @@ def build_server(default_profile: str = "profiles/lab.yaml", cards_dir: str = "c
     def _next_step(run: TargetRun) -> str:
         if run.pending:
             return f"submit results for {[f'{run.target.name}:q{i}' for i in run.pending]}"
+        if run.needs_logsource():
+            need = run.needs_logsource()
+            if run.proposed_logsource and run.proposed_logsource.get("status") == "rejected":
+                hint = f"your last proposal was rejected ({run.proposed_logsource['index']} had no events). "
+            else:
+                hint = ""
+            return (f"translator step: {hint}no index is mapped for Sigma logsource {need['key']}. Follow translate.md: "
+                    "draft_list_sources → draft_propose_logsource (DRAFT verifies it has events) → then map fields "
+                    "with draft_search_schema / draft_sample_values / draft_propose_mapping.")
         if not run.translation or not run.translation.supported:
             return "this target cannot run the rule; nothing more to measure"
-        if not run.coverage:
+        if not run.coverage and run.logsource_events is None:
             return "waiting for coverage results"
+        if run.source_empty():
+            return (f"stop: {run.empty_source_reason()}. Nothing more to measure on this target; "
+                    "draft_finalize when all targets are done (no findings needed for it).")
         gaps = run.needs_translator()
         if gaps:
             return (f"translator step: fields {gaps} are missing or empty. Follow translate.md "
                     "(draft_search_schema → draft_check_population → draft_propose_mapping); if nothing is "
                     "equivalent, call draft_accept_gap.")
+        if run.pysigma_error and not run.query_fix:
+            return ("pySigma's query fails on this target (see the error). If you can see why, call "
+                    "draft_propose_query_fix with a corrected condition; DRAFT runs it and the card shows both for "
+                    "approval. Otherwise finalize and report the failure.")
+        if run.query_fix and run.query_fix["status"] == "failed":
+            return "your corrected condition failed too; fix it again with draft_propose_query_fix, or finalize"
         if not run.backtest:
             return "analyst step: call draft_backtest"
         return "analyst step: draft_top_values / draft_test_tuning as needed, then draft_finalize when all targets are done"
@@ -287,6 +308,17 @@ def build_server(default_profile: str = "profiles/lab.yaml", cards_dir: str = "c
             run = TargetRun(t, adapter, rule_yaml, executed_by="DRAFT" if adapter else "agent")
             a.runs[t.name] = run
             tr = run.do_translate()
+            if not tr.supported and tr.needs_logsource and run.platform.supports_discovery:
+                if adapter is not None and run.do_probe()["tier"] < 1:
+                    a.status[t.name] = "unreachable"
+                    out["targets"][t.name] = {"status": "unreachable", "error": run.probe.get("error")}
+                    continue
+                a.status[t.name] = "assessed"
+                out["targets"][t.name] = {"role": t.role, "platform": t.platform,
+                                          "mode": "executed by DRAFT" if adapter else "relay",
+                                          "status": "needs_logsource", "logsource": tr.needs_logsource,
+                                          "next": _next_step(run)}
+                continue
             if not tr.supported:
                 a.status[t.name] = "unsupported"
                 out["targets"][t.name] = {"status": "unsupported", "role": t.role,
@@ -355,7 +387,7 @@ def build_server(default_profile: str = "profiles/lab.yaml", cards_dir: str = "c
         out = {}
         for name, r in a.runs.items():
             v = None
-            if a.status.get(name) == "assessed" and r.coverage:
+            if a.status.get(name) == "assessed" and (r.coverage or r.source_empty()):
                 v = r.scores().verdict.value
             out[name] = {"status": a.status.get(name), "mode": "executed by DRAFT" if r.adapter else "relay",
                          "pending": [p.public(name) for p in r.pending.values()],
@@ -415,6 +447,73 @@ def build_server(default_profile: str = "profiles/lab.yaml", cards_dir: str = "c
                 return json.dumps({"translation": r.translation_view()}, default=str)
             r.pending = {k: p for k, p in r.pending.items() if p.kind not in ("coverage", "fleet")}
             return json.dumps({"translation": r.translation_view(), **_dispatch(r, r.plan_coverage())}, default=str)
+        except (GuardrailViolation, ToolStateError, ValueError) as e:
+            return _err(e)
+
+    @tool()
+    def draft_list_sources(assessment_id: str, target: str) -> str:
+        """List the indices a target can read, with event and host counts (names and counts only).
+        Use it when the rule's logsource has no mapped index.
+
+        Args:
+            assessment_id: From draft_start.
+            target: Target name.
+        """
+        try:
+            _, r = _get(assessment_id, target)
+            return json.dumps(_dispatch(r, [r.plan_sources()]), default=str)
+        except (GuardrailViolation, ToolStateError, ValueError) as e:
+            return _err(e)
+
+    @tool()
+    def draft_propose_logsource(assessment_id: str, target: str, index: str, filter: str, reason: str) -> str:
+        """Map the rule's Sigma logsource to an index (+ optional filter). DRAFT verifies it holds events in the
+        window, then translates against it and measures coverage. The card lists it for human approval.
+
+        Args:
+            assessment_id: From draft_start.
+            target: Target name.
+            index: Index name or pattern from draft_list_sources.
+            filter: Optional boolean expression selecting the rule's events in that index; "" for none.
+            reason: Why this index holds the events the logsource describes.
+        """
+        try:
+            _, r = _get(assessment_id, target)
+            return json.dumps(_dispatch(r, [r.plan_logsource(index, filter, reason)]), default=str)
+        except (GuardrailViolation, ToolStateError, ValueError) as e:
+            return _err(e)
+
+    @tool()
+    def draft_sample_values(assessment_id: str, target: str, field_name: str) -> str:
+        """Top 20 values of a field across the rule's log source. Use it to check that a mapped field holds the
+        rule's vocabulary in the same format (e.g. "user.mfa.factor.deactivate").
+
+        Args:
+            assessment_id: From draft_start.
+            target: Target name.
+            field_name: A field on the target.
+        """
+        try:
+            _, r = _get(assessment_id, target)
+            return json.dumps(_dispatch(r, [r.plan_sample(field_name)]), default=str)
+        except (GuardrailViolation, ToolStateError, ValueError) as e:
+            return _err(e)
+
+    @tool()
+    def draft_propose_query_fix(assessment_id: str, target: str, condition: str, reason: str) -> str:
+        """Only after pySigma's query failed on this target: a corrected condition (what follows WHERE) with the
+        same fields, values and logic. DRAFT runs it as the backtest; the card shows pySigma's query, its error and
+        your fix side by side for human approval.
+
+        Args:
+            assessment_id: From draft_start.
+            target: Target name.
+            condition: The corrected condition in the target's language.
+            reason: What was wrong with pySigma's output and exactly what you changed.
+        """
+        try:
+            _, r = _get(assessment_id, target)
+            return json.dumps(_dispatch(r, [r.plan_query_fix(condition, reason)]), default=str)
         except (GuardrailViolation, ToolStateError, ValueError) as e:
             return _err(e)
 
@@ -533,6 +632,7 @@ def build_server(default_profile: str = "profiles/lab.yaml", cards_dir: str = "c
                 tags=[str(t) for t in rule.tags], model="your coding agent (via draft mcp)",
                 generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 targets=results, deployment=recommend(results), ads=Ads(**ads.model_dump()), summary=summary,
+                rule_yaml=a.rule_yaml,
             )
             out = Path(cards_dir)
             out.mkdir(parents=True, exist_ok=True)

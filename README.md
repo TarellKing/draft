@@ -26,7 +26,8 @@ Deploy on: defender — cards/certutil_remote_download.md
 | Step | Who | Tools |
 |---|---|---|
 | Translate | pySigma's published pipelines (Elastic `ecs_windows`, Kusto `microsoft_xdr`) | — |
-| Fix gaps (only if needed) | **Translator agent** | schema search, field population, `propose_mapping` (applied by pySigma) |
+| Find the source (if unmapped) | **Translator agent** | `list_sources`, `propose_logsource`: DRAFT accepts it only if the data has events |
+| Fix gaps (only if needed) | **Translator agent** | schema search, field population, `sample_values`, `propose_mapping` (applied by pySigma) |
 | Measure | **Analyst agent**, one per target | backtest, top values, tuning tests, guarded explore |
 | Decide where | code | — |
 | Explain | **Card writer agent** | none |
@@ -54,7 +55,7 @@ Verdict (code): **READY**, **TUNE FIRST**, **NOT READY**, or **INCONCLUSIVE**. T
 
 | | **Strands agent** (`draft assess`) | **MCP server** (`draft mcp`) |
 |---|---|---|
-| Model | Any API key: Anthropic, Bedrock, OpenAI, LiteLLM, or local Ollama | Your **Claude Code / Codex subscription**: your coding agent is the model |
+| Model | Any API key: Anthropic, OpenAI, OpenRouter, Bedrock, any OpenAI-compatible server, LiteLLM, or local Ollama | Your **Claude Code / Codex subscription**: your coding agent is the model |
 | Who runs SIEM/EDR queries | DRAFT | Per target: DRAFT (**connected**) or your coding agent's own MCP servers (**relay**) |
 | Numbers, verdicts, translation | DRAFT code | DRAFT code |
 
@@ -93,10 +94,43 @@ Rule paths are relative to the DRAFT repo (or absolute). Cards are written to `c
 
 ## Bring your own SIEM and model
 
-- **SIEM and EDR:** any MCP server that can run the target's query language. A profile names each server
-  and its read-only query tool. Supported: Elastic (ES|QL) and Microsoft Defender XDR (KQL advanced hunting).
-- **Model:** your coding agent's subscription via `draft mcp`, or anything [Strands](https://strandsagents.com)
-  supports: Anthropic, Bedrock, OpenAI, Ollama (fully local), LiteLLM.
+**SIEM and EDR:** any MCP server that can run the target's query language. A profile names each server
+and its read-only query tool. Supported: Elastic (ES|QL) and Microsoft Defender XDR (KQL advanced hunting).
+
+### Models
+
+DRAFT doesn't depend on any one model provider. With `draft mcp`, your coding agent is the model, so you sign in with your Claude Code or
+Codex subscription and need no API key. With `draft assess`, pick a provider in the profile or with
+`--model provider:model_id`:
+
+| Provider | Credentials | Example |
+|---|---|---|
+| `anthropic` (default) | `ANTHROPIC_API_KEY` | `--model anthropic:claude-opus-5-5` |
+| `openai` | `OPENAI_API_KEY` | `--model openai:gpt-5` |
+| `openrouter` | `OPENROUTER_API_KEY` | `--model openrouter:anthropic/claude-opus-5-5` |
+| `bedrock` | your AWS credentials (`AWS_PROFILE` / `AWS_REGION`) | `--model bedrock:<bedrock-model-id>` |
+| `openai` + `base_url` | whatever the server needs | any OpenAI-compatible server: vLLM, LM Studio, Groq, Together, Azure OpenAI |
+| `ollama` | none (local) | `uv sync --extra ollama`, then `--model ollama:qwen3` |
+| `litellm` | per LiteLLM provider | `uv sync --extra litellm`, then `--model litellm:<provider>/<model>` |
+
+Anthropic, OpenAI, OpenRouter and Bedrock work right after `uv sync`. To set the model in a profile:
+
+```yaml
+model:
+  provider: openrouter
+  model_id: anthropic/claude-opus-5-5
+  max_tokens: 16000
+  # api_key: ${MY_KEY_VAR}            # optional; defaults to the provider's usual env var
+  # base_url: http://localhost:8000/v1  # OpenAI-compatible endpoint (provider: openai)
+  # region: us-west-2                   # bedrock
+  # params: {}                          # extra provider-specific request params
+```
+
+`--model` with a different provider than the profile's drops the profile's provider-specific `params`,
+`base_url` and `api_key`, so Anthropic-only settings never reach OpenAI.
+
+Every number and verdict comes from DRAFT code whatever model you choose. The model only decides field
+mappings, the robustness rationale and the card text, and those are what can vary between models.
 
 ## Safety
 
@@ -111,17 +145,87 @@ uv sync
 uv run pytest                     # no SIEM or LLM needed
 export KIBANA_URL=... ELASTIC_API_KEY=...                            # SIEM
 export AZURE_TENANT_ID=... AZURE_CLIENT_ID=... AZURE_CLIENT_SECRET=...  # EDR (ThreatHunting.Read.All)
-export ANTHROPIC_API_KEY=...
+export ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY / OPENROUTER_API_KEY / AWS creds (see Models)
 uv run draft translate rules/windows/process_creation/certutil_remote_download.yml   # offline
 uv run draft probe
 uv run draft assess rules/windows/process_creation/certutil_remote_download.yml
-uv run draft assess <rule> --model ollama:qwen3   # any provider
+uv run draft assess <rule> --model openrouter:anthropic/claude-opus-5-5   # any provider
 ```
+
+## Using it on your environment
+
+### 1. Write a profile
+
+Copy [`profiles/relay.yaml`](profiles/relay.yaml) and point it at your data. For each target, map each
+Sigma logsource the rules use (`windows/process_creation`, `windows/ps_script`, ...) to the index and filter
+where those events live:
+
+```yaml
+targets:
+  - name: elastic
+    role: siem
+    platform: elastic
+    relay_hint: "your Elastic MCP server's ES|QL tool"
+    pipelines: [ecs_windows]
+    fleet_source: logs-*
+    backtest_days: 7
+    logsources:
+      windows/process_creation:
+        index: logs-windows.sysmon_operational-*
+        filter: 'event.code == "1"'
+```
+
+Check the translation before you touch any data. This runs offline, with no model and no queries:
+
+```bash
+uv run draft translate rules/<your_rule>.yml --profile profiles/mine.yaml
+```
+
+`draft translate` uses the same pySigma backends and pipelines as `sigma convert` (sigma-cli), so you don't
+need sigma-cli installed. It's still a handy cross-check outside DRAFT.
+
+### 2. Run it
+
+```bash
+# Claude Code / Codex (your subscription): queries relayed through your own SIEM/EDR MCP servers
+claude mcp add draft -- uv --directory /path/to/draft run draft mcp --profile profiles/mine.yaml
+# then ask: "Assess rules/<your_rule>.yml with DRAFT"
+
+# or standalone, with an API key and DRAFT's own read-only connection
+uv run draft probe --profile profiles/mine.yaml
+uv run draft assess rules/<your_rule>.yml --profile profiles/mine.yaml [--target elastic]
+```
+
+### 3. What DRAFT checks, in order (per target)
+
+| # | Check | If it fails |
+|---|---|---|
+| 1 | **Does the log source have data?** Event and host counts for the rule's index and filter over the backtest window | **0 events: stop.** The target is **NOT READY** ("log source has no events in the backtest window"). No field mapping, no backtest. Usually the index or filter in your profile is wrong, or that telemetry isn't collected |
+| 2 | **Are the rule's fields in the SIEM?** After pySigma maps them: fields missing from the schema, and fields present but never populated | The translator step: search the schema, check population, propose a mapping (pySigma applies it; the card marks it *needs approval*), or accept the gap (the card lists it as a blind spot) |
+| 3 | **Coverage.** % of hosts sending the source, % of events with each field | Below the thresholds: NOT READY or NEEDS DATA |
+| 4 | **Backtest and tuning.** Hits per 1k hosts per day, top values, measured exclusions | Noisy: TUNE FIRST, with tuning candidates |
+
+In MCP mode, read `next` in each tool result (or call `draft_status`). It tells the agent which step comes
+next. When it starts with `stop:`, that target is done. Call `draft_finalize` once every target is done,
+with no findings for the stopped ones. The card is written to `cards/<rule>.md`.
+
+**Trying it on a real environment:** start with one rule and a short `backtest_days` (7). Use read-only
+keys. If a target stops on check 1, run `draft translate` and compare its source and filter with where the
+data really is, then fix the profile's `logsources` entry.
+
+## Validation
+
+[`evals/ground_truth`](evals/ground_truth/README.md) plants 109 Atomic Red Team and OTRF attacks into a real
+Elasticsearch and checks DRAFT's measurements of pySigma's queries against an independent Sigma evaluator on
+1,357 SigmaHQ rules. Of the 108 rules that fire, pySigma's ES|QL is exact for 50; 31 fail to run on
+Elasticsearch 9 (the model can then propose a fix, shown for approval); 27 run but count differently, silently
+(case-sensitive matching, and filters or regexes ES|QL reads differently). Okta rules on a profile with no Okta mapping: the model found and
+verified the source and fields, and the backtests matched the planted attacks exactly.
 
 ## Status
 
-v0.1, MVP. Elastic + Defender XDR. Lab-validated example cards, more rules, and a cross-model consistency eval
-are next.
+v0.1, MVP. Elastic validated against ground truth. Defender XDR is implemented but not yet run against a tenant. A
+cross-model consistency eval is next.
 
 ## License
 

@@ -173,3 +173,55 @@ def test_parses_elastic_mcp_output_and_mappings():
                                                 "process.command_line.keyword", "process.executable"]
     with pytest.raises(ValueError, match="mapping"):
         ms.parse_schema({"content": [{"type": "text", "text": "Results"}, {"type": "text", "text": "[]"}]})
+
+
+def test_relay_logsource_discovery_end_to_end(tmp_path):
+    """An Okta rule on a target with no Okta mapping: discover, verify, map fields, backtest, all relayed."""
+    from test_discovery import OKTA_RULE
+    rule = tmp_path / "okta.yml"
+    rule.write_text(OKTA_RULE)
+    prof = tmp_path / "p.yaml"
+    prof.write_text(yaml.safe_dump({"targets": [{"name": "elastic", "role": "siem", "platform": "elastic",
+                                                 "fleet_source": "logs-*", "logsources": {}}]}))
+    fake = FakeTarget(sources={"logs-okta.system-default": (480, 0)}, ls_events=480, ls_hosts=0, hits=2,
+                      columns=["@timestamp", "okta.event_type", "event.dataset"])
+    server = ms.build_server(str(prof), cards_dir=str(tmp_path / "cards"))
+    start = call(server, "draft_start", rule_path=str(rule))
+    aid, t = start["assessment_id"], start["targets"]["elastic"]
+    assert t["status"] == "needs_logsource" and "draft_list_sources" in t["next"]
+
+    relay_all(server, aid, call(server, "draft_list_sources", assessment_id=aid, target="elastic"), {"elastic": fake})
+    out = relay_all(server, aid, call(server, "draft_propose_logsource", assessment_id=aid, target="elastic",
+                                      index="logs-okta.system-default", filter="", reason="Okta System Log"),
+                    {"elastic": fake})
+    assert "translator step" in out["next"] and "eventType" in out["next"]   # schema + coverage ran on their own
+    relay_all(server, aid, call(server, "draft_propose_mapping", assessment_id=aid, target="elastic",
+                                source_field="eventType", target_field="okta.event_type", reason="r",
+                                side_effect="none"), {"elastic": fake})
+    out = relay_all(server, aid, call(server, "draft_backtest", assessment_id=aid, target="elastic"), {"elastic": fake})
+    fin = call(server, "draft_finalize", assessment_id=aid, summary="s", ads=ADS,
+               findings=[{"target": "elastic", **FINDING}])
+    md = (tmp_path / "cards" / "okta.md").read_text()
+    assert "Log source `okta/okta` → `logs-okta.system-default`" in md and "needs approval" in md
+    assert "Original Sigma rule" in md and "FROM logs-okta.system-default" in md
+    assert "no host field" in md and "per day" in md
+
+
+def test_relay_empty_log_source_says_stop(make_profile, tmp_path):
+    server = ms.build_server(make_profile(), cards_dir=str(tmp_path / "cards"))
+    siems = {"elastic": FakeTarget(ls_events=0, ls_hosts=0), "defender": FakeTarget(hits=20, ls_hosts=990)}
+    start = call(server, "draft_start", rule_path=CERTUTIL)
+    aid = start["assessment_id"]
+    for name in siems:
+        relay_all(server, aid, start["targets"][name], siems)
+
+    st = call(server, "draft_status", assessment_id=aid)["elastic"]
+    assert st["next"].startswith("stop:") and st["coverage"]["fields_needing_translation"] == []
+    assert st["verdict_so_far"] == "NOT READY"
+    assert "no events" in call(server, "draft_backtest", assessment_id=aid, target="elastic")["error"]
+
+    bt = call(server, "draft_backtest", assessment_id=aid, target="defender")
+    relay_all(server, aid, bt, siems)
+    fin = call(server, "draft_finalize", assessment_id=aid, findings=[{"target": "defender", **FINDING}],
+               summary="s", ads=ADS)
+    assert fin["verdicts"] == {"elastic": "NOT READY", "defender": "READY"}
