@@ -75,7 +75,7 @@ def main():
         except Unsupported as e:
             skipped[f"oracle: {str(e).split(' ')[0]}"] += 1
             continue
-        except Exception as e:  # malformed rule
+        except Exception:  # malformed rule
             skipped["oracle: error"] += 1
             continue
         matched = [d for d in docs[kind] if d.get("event", {}).get("code") == code and pred(d)]

@@ -6,12 +6,11 @@ created with an allowlist containing exactly one tool: the configured read-only 
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import json
 import re
-import uuid
-from datetime import timedelta
-
-from strands.tools.mcp import MCPClient
+import threading
 
 from ..config import McpConfig
 from .base import SiemAdapter, Table, parse_tabular
@@ -47,6 +46,84 @@ def _transport(cfg: McpConfig):
     return lambda: stdio_client(params)
 
 
+async def _negotiate(session) -> None:
+    """mcp 2.x negotiates per request (probing server/discover, else the legacy handshake); 1.x initializes."""
+    try:
+        from mcp.client.client import negotiate_auto
+    except ImportError:
+        await session.initialize()
+        return
+    await negotiate_auto(session)
+
+
+class SyncSession:
+    """A blocking MCP client session: the async SDK runs on its own event loop in a background thread.
+
+    DRAFT's step commands are synchronous and short-lived, so one session lives for one command."""
+
+    def __init__(self, transport, connect_timeout_s: float = 60.0):
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, name="draft-mcp", daemon=True)
+        self._thread.start()
+        self._ready: concurrent.futures.Future = concurrent.futures.Future()
+        self._main = asyncio.run_coroutine_threadsafe(self._serve(transport), self._loop)
+        try:
+            self.session = self._ready.result(timeout=connect_timeout_s)
+        except BaseException:
+            self._stop_loop()
+            raise
+
+    async def _serve(self, transport) -> None:
+        from mcp import ClientSession
+        self._closing = asyncio.Event()
+        try:
+            async with transport() as (read, write, *_):
+                async with ClientSession(read, write) as session:
+                    await _negotiate(session)
+                    self._ready.set_result(session)
+                    await self._closing.wait()
+        except BaseException as e:
+            if not self._ready.done():
+                self._ready.set_exception(e)
+            else:
+                raise
+
+    def call(self, make_coro, timeout_s: float):
+        return asyncio.run_coroutine_threadsafe(make_coro(self.session), self._loop).result(timeout=timeout_s)
+
+    def list_tools(self) -> list:
+        tools, cursor = [], None
+        while True:
+            from mcp import types
+            params = types.PaginatedRequestParams(cursor=cursor) if cursor else None
+            res = self.call(lambda s: s.list_tools(params=params) if params else s.list_tools(), 60)
+            tools += res.tools
+            cursor = getattr(res, "next_cursor", None) or getattr(res, "nextCursor", None)
+            if not cursor:
+                return tools
+
+    def _stop_loop(self) -> None:
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5)
+
+    def close(self) -> None:
+        if getattr(self, "_closing", None) is not None:
+            self._loop.call_soon_threadsafe(self._closing.set)
+            try:
+                self._main.result(timeout=10)
+            except BaseException:
+                pass
+        self._stop_loop()
+
+
+def _get(obj, *names, default=None):
+    """Field access across mcp 1.x (camelCase) and 2.x (snake_case) models."""
+    for n in names:
+        if hasattr(obj, n):
+            return getattr(obj, n)
+    return default
+
+
 QUERY_ARGS = ("query", "sql", "spl", "esql", "kql", "q", "search")
 TIME_ARGS = {"from": "{start}", "to": "{end}", "start": "{start}", "end": "{end}", "start_time": "{start}",
              "end_time": "{end}", "earliest": "{start}", "latest": "{end}", "time_from": "{start}",
@@ -54,23 +131,22 @@ TIME_ARGS = {"from": "{start}", "to": "{end}", "start": "{start}", "end": "{end}
 
 
 def _describe(t) -> dict:
-    spec = t.tool_spec
-    schema = (spec.get("inputSchema") or {}).get("json") or {}
-    ann = getattr(getattr(t, "mcp_tool", None), "annotations", None)
-    return {"name": t.tool_name, "description": (spec.get("description") or "")[:200],
+    schema = _get(t, "input_schema", "inputSchema", default=None) or {}
+    ann = _get(t, "annotations")
+    return {"name": t.name, "description": (t.description or "")[:200],
             "args": list((schema.get("properties") or {}).keys()),
             "required": list(schema.get("required") or []),
-            "read_only": getattr(ann, "readOnlyHint", None), "destructive": getattr(ann, "destructiveHint", None)}
+            "read_only": _get(ann, "read_only_hint", "readOnlyHint") if ann else None,
+            "destructive": _get(ann, "destructive_hint", "destructiveHint") if ann else None}
 
 
 def list_tools(cfg: McpConfig) -> list[dict]:
     """Connect and list the server's tools with their argument names. Calls nothing."""
-    client = MCPClient(_transport(cfg))
-    client.start()
+    client = SyncSession(_transport(cfg))
     try:
-        return [_describe(t) for t in client.list_tools_sync()]
+        return [_describe(t) for t in client.list_tools()]
     finally:
-        client.stop(None, None, None)
+        client.close()
 
 
 def query_arg_of(tool: dict) -> str | None:
@@ -110,13 +186,12 @@ class McpAdapter(SiemAdapter):
     tool DRAFT finds that takes a query. Its query argument and time-range arguments are found the same way."""
 
     def __init__(self, cfg: McpConfig):
-        self.client = MCPClient(_transport(cfg))
-        self.client.start()
+        self.client = SyncSession(_transport(cfg))
         try:
-            tools = [_describe(t) for t in self.client.list_tools_sync()]
+            tools = [_describe(t) for t in self.client.list_tools()]
             self.cfg = self._resolve(cfg, tools)
         except Exception:
-            self.client.stop(None, None, None)
+            self.client.close()
             raise
 
     @staticmethod
@@ -149,16 +224,13 @@ class McpAdapter(SiemAdapter):
     def run(self, query: str, timeout_s: float, window: dict | None = None) -> Table:
         extra = {k: v.format(**window) if window and isinstance(v, str) else v for k, v in self.cfg.extra_args.items()}
         args = {**extra, self.cfg.query_arg: query}
-        result = self.client.call_tool_sync(
-            tool_use_id=f"draft-{uuid.uuid4().hex[:8]}",
-            name=self.cfg.query_tool,
-            arguments=args,
-            read_timeout_seconds=timedelta(seconds=timeout_s),
-        )
-        if result.get("status") == "error":
+        result = self.client.call(
+            lambda s: s.call_tool(self.cfg.query_tool, args, read_timeout_seconds=timeout_s), timeout_s + 10)
+        if _get(result, "is_error", "isError", default=False):
             raise RuntimeError(_text(result) or "MCP query failed")
-        if result.get("structuredContent"):
-            return parse_tabular(result["structuredContent"])
+        structured = _get(result, "structured_content", "structuredContent")
+        if structured:
+            return parse_tabular(structured)
         text = _text(result)
         try:
             return parse_tabular(json.loads(text))
@@ -166,8 +238,8 @@ class McpAdapter(SiemAdapter):
             raise RuntimeError(f"MCP query tool returned non-JSON output: {text[:200]}") from e
 
     def close(self) -> None:
-        self.client.stop(None, None, None)
+        self.client.close()
 
 
 def _text(result) -> str:
-    return "\n".join(c.get("text", "") for c in result.get("content", []) if isinstance(c, dict))
+    return "\n".join(getattr(c, "text", "") or "" for c in (_get(result, "content", default=None) or []))

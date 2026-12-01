@@ -5,3 +5,4 @@ __pycache__/
 .env
 *.local.yaml
 evals/ground_truth/results/*.json
+runs/

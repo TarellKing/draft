@@ -73,3 +73,53 @@ def profile() -> Profile:
              "direct": {"tenant_id": "t", "client_id": "c", "client_secret": "s"}},
         ]
     })
+
+
+PROFILE = {
+    "targets": [
+        {"name": "elastic", "role": "siem", "platform": "elastic", "connection": "direct",
+         "direct": {"url": "http://fake"},
+         "logsources": {"windows/process_creation": {"index": "logs-*", "filter": 'event.code == "1"'},
+                        "windows/ps_script": {"index": "logs-*", "filter": 'event.code == "4104"'}}},
+        {"name": "defender", "role": "edr", "platform": "defender_xdr", "connection": "direct",
+         "direct": {"tenant_id": "t", "client_id": "c", "client_secret": "s"}},
+    ]
+}
+
+
+class Cli:
+    """Drives `draft` step commands in-process against fake targets, the way an agent would."""
+
+    def __init__(self, tmp_path, monkeypatch, capsys, adapters: dict, profile: dict | None = None):
+        import json as _json
+
+        import yaml
+
+        import draft.adapters as adapters_mod
+        self.tmp, self.capsys, self.adapters = tmp_path, capsys, adapters
+        self.profile = tmp_path / "profile.yaml"
+        self.profile.write_text(yaml.safe_dump(profile or PROFILE))
+        self.runs = tmp_path / "runs"
+        self._json = _json
+        monkeypatch.setattr(adapters_mod, "make_adapter", lambda t: self.adapters[t.name])
+        monkeypatch.chdir(tmp_path)
+
+    def __call__(self, *args: str, ok: bool = True):
+        from draft.cli import main
+        self.capsys.readouterr()
+        code = main([*args])
+        out = self.capsys.readouterr().out
+        if ok is not None:
+            assert (code == 0) == ok, out
+        try:
+            return self._json.loads(out)
+        except ValueError:
+            return out
+
+    def start(self, rule: str, *extra: str):
+        return self("start", rule, "--profile", str(self.profile), *extra)
+
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch, capsys):
+    return lambda adapters, profile=None: Cli(tmp_path, monkeypatch, capsys, adapters, profile)

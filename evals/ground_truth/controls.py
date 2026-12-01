@@ -1,6 +1,6 @@
 """Verdict-level controls: DRAFT's full measurement path, no model, against known answers.
 
-Each control runs exactly what `draft assess` runs in code (probe, translate, schema, coverage, backtest with
+Each control runs exactly what an assessment runs in code (probe, translate, schema, coverage, backtest with
 widening, top values) and then the deterministic scorer. Two things are checked:
 
   1. every number the verdict depends on equals an independent computation (Elasticsearch query DSL

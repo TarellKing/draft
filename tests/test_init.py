@@ -1,4 +1,4 @@
-"""`draft init` with scripted answers: it asks only which SIEM, how to reach it, the keys and the model."""
+"""`draft init` with scripted answers: it asks only which SIEM, how to reach it, and the keys."""
 
 import os
 import stat
@@ -45,12 +45,12 @@ def test_offline_datadog_writes_named_blank_keys(tmp_path, monkeypatch):
     io = Script(["work", "2",              # profile name; don't connect now
                  pack("datadog"), "1",     # Datadog, its MCP preset
                  "",                       # MCP URL: keep the default
-                 "n", "1"])                # no more targets; anthropic
+                 "n"])                     # no more targets
     out = Init(io, make_adapter=lambda t: (_ for _ in ()).throw(AssertionError("must not connect")),
                root=tmp_path).run()
     env = (tmp_path / ".env").read_text()
     for line in ("DD_MCP_URL=https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", "DD_API_KEY=\n",
-                 "DD_APPLICATION_KEY=\n", "ANTHROPIC_API_KEY=\n", "# Datadog API key  <- fill in"):
+                 "DD_APPLICATION_KEY=\n", "# Datadog API key  <- fill in"):
         assert line in env
     assert stat.S_IMODE(os.stat(tmp_path / ".env").st_mode) == 0o600
     assert not any("tool" in q.lower() or "log source" in q.lower() or "index" in q.lower() for q in io.asked)
@@ -67,7 +67,7 @@ def test_live_elastic_direct_connects_and_checks(tmp_path, monkeypatch):
     clean_env(monkeypatch)
     io = Script(["lab", "1", pack("elastic"), "2",       # connect now; Elastic; its API directly
                  "http://es:9200", "sekrit",              # URL, key
-                 "n", "1", "sk-ant"])                     # no more; anthropic + key
+                 "n"])                                    # no more
     out = Init(io, make_adapter=lambda t: FakeTarget(), root=tmp_path).run()
     assert any("✓ test query ran: 1000 hosts" in m for m in io.out)
     assert "sekrit" not in out.read_text() and "ELASTIC_API_KEY=sekrit" in (tmp_path / ".env").read_text()
@@ -79,7 +79,7 @@ def test_live_failure_keeps_the_target_and_says_what_to_fix(tmp_path, monkeypatc
 
     def refuse(t):
         raise ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("401 Unauthorized")])
-    io = Script(["x", "1", pack("splunk"), "1", "https://splunk:8089/mcp", "Authorization", "Bearer t", "n", "5"])
+    io = Script(["x", "1", pack("splunk"), "1", "https://splunk:8089/mcp", "Authorization", "Bearer t", "n"])
     out = Init(io, make_adapter=refuse, root=tmp_path).run()
     assert any("401 Unauthorized" in m and "check the keys" in m and "draft probe" in m for m in io.out)
     assert not any("TaskGroup" in m for m in io.out)

@@ -5,26 +5,21 @@ Every measurement is two steps so two execution modes share the same math:
   complete(id, table)  → DRAFT parses the result and computes the metrics
 
 DRAFT runs the query itself between the two steps (`execute`). `complete` accepts a result only for a query
-DRAFT issued, once.
-
-The Strands tool sets for the translator and analyst sub-agents are at the bottom.
+DRAFT issued, once. The `draft` step commands (commands.py) load a TargetRun from the run directory, take one
+step, and save it.
 """
 
 from __future__ import annotations
 
 import difflib
-import inspect
-import json
 import re
 import time
 from dataclasses import dataclass, field
 
-from strands import tool
-
 from .adapters import SiemAdapter, Table
 from .card import FieldCoverage, Robustness, TopValue, TuningField, TuningTest
 from .config import LogSource, Target
-from .guardrails import GuardrailViolation, scan, untrusted
+from .guardrails import GuardrailViolation, scan
 from .metrics import concentration, pct, per_1k_hosts_per_day
 from .platforms import platform_for
 from .platforms.base import Source
@@ -145,7 +140,7 @@ class TargetRun:
         return getattr(self, f"_ingest_{p.kind}")(p, table, elapsed_s)
 
     def execute(self, p: Pending) -> dict:
-        """Strands mode: run a pending query on DRAFT's own connection."""
+        """Run a pending query on DRAFT's own connection."""
         t0 = time.monotonic()
         kw = {"window": self.window_args(p.window_days)} if getattr(self.adapter, "wants_window", False) else {}
         try:
@@ -599,7 +594,6 @@ class TargetRun:
             t=load_thresholds(),
         )
 
-    # Strands-mode conveniences
     def measure_coverage(self) -> dict:
         p = self.plan_schema()
         if p:
@@ -611,224 +605,3 @@ class TargetRun:
         for q in self.plan_coverage():
             out = self.execute(q)
         return out
-
-
-def present(result: dict) -> str:
-    """Render an ingest result for a model: anything from log data is wrapped as untrusted."""
-    if "untrusted" in result:
-        return untrusted(result["untrusted"])
-    return json.dumps(result, default=str)
-
-
-# ======================= Strands tool sets =======================
-def _guarded(fn):
-    def wrapper(*a, **kw):
-        try:
-            return fn(*a, **kw)
-        except (QueryError, GuardrailViolation, ToolStateError, ValueError) as e:
-            return json.dumps({"error": str(e)})
-    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
-    wrapper.__signature__ = inspect.signature(fn)
-    wrapper.__annotations__ = fn.__annotations__
-    return wrapper
-
-
-def translator_tools(r: TargetRun) -> list:
-    @tool
-    @_guarded
-    def get_translation() -> str:
-        """Show the current pySigma translation for this target: baseline condition (published
-        pipelines only), current condition, fields, fields missing from the schema, fields present
-        but never populated, and mappings applied so far."""
-        return json.dumps(r.translation_view())
-
-    @tool
-    @_guarded
-    def search_schema(contains: str) -> str:
-        """Search this target's field names (schema only, no log data).
-
-        Args:
-            contains: Case-insensitive substring, e.g. "command" or "executable".
-        """
-        return untrusted({"matches": r.search_schema(contains)})
-
-    @tool
-    @_guarded
-    def check_population(field_names: list[str]) -> str:
-        """Measure how often candidate fields are populated in this rule's log source
-        (aggregate counts only). Use before proposing a mapping.
-
-        Args:
-            field_names: Up to 8 candidate field names from search_schema.
-        """
-        return present(r.execute(r.plan_population(field_names)))
-
-    @tool
-    @_guarded
-    def propose_mapping(source_field: str, target_field: str, reason: str, side_effect: str) -> str:
-        """Map a field the converted rule uses to the field that holds the same data on this target.
-        pySigma applies it as a field-mapping pipeline stage; the card lists it for human approval.
-
-        Args:
-            source_field: Field in the current translation (after the published pipelines).
-            target_field: Existing field on this target with the same meaning.
-            reason: Why these hold the same data.
-            side_effect: What changes in matching, e.g. "loses case-insensitivity". "none" if none.
-        """
-        r.apply_mapping(source_field, target_field, reason, side_effect)
-        if r.translation.supported:
-            r.measure_coverage()
-        return json.dumps(r.translation_view())
-
-    @tool
-    @_guarded
-    def finish_translation(notes: str) -> str:
-        """Finish. Call once, last.
-
-        Args:
-            notes: What you changed and what remains unresolved, in one or two sentences.
-        """
-        r.translator_notes = notes
-        return json.dumps({"status": "done"})
-
-    @tool
-    @_guarded
-    def list_sources() -> str:
-        """List the indices this target can read, with event and host counts over the backtest window
-        (index names and counts only). Use it to find where the rule's logsource lives."""
-        return present(r.execute(r.plan_sources()))
-
-    @tool
-    @_guarded
-    def propose_logsource(index: str, filter: str, reason: str) -> str:
-        """Map the rule's Sigma logsource to an index (and optional filter) on this target. DRAFT verifies
-        it holds events in the window before translating against it; the card lists it for human approval.
-
-        Args:
-            index: An index name or pattern from list_sources, e.g. "logs-okta.system-*".
-            filter: Optional boolean expression in the target's language selecting the rule's events inside
-                that index, e.g. 'event.dataset == "okta.system"'. Empty string for none.
-            reason: Why this index holds the events the rule's logsource describes.
-        """
-        out = r.execute(r.plan_logsource(index, filter, reason))
-        if "accepted" in out and r.translation.supported:
-            out["coverage"] = r.measure_coverage()
-        return json.dumps(out, default=str)
-
-    @tool
-    @_guarded
-    def sample_values(field_name: str) -> str:
-        """Top 20 values of a field across the rule's log source (not just the rule's hits). Use it to check a
-        mapping holds the rule's vocabulary, e.g. that okta.event_type contains values like
-        "user.mfa.factor.deactivate" in the same format the rule uses.
-
-        Args:
-            field_name: A field on this target.
-        """
-        return present(r.execute(r.plan_sample(field_name)))
-
-    tools = [get_translation, search_schema, check_population, propose_mapping, finish_translation]
-    if r.platform.supports_discovery:
-        tools[3:3] = [list_sources, propose_logsource, sample_values]
-    return tools
-
-
-def analyst_tools(r: TargetRun) -> list:
-    @tool
-    @_guarded
-    def get_context() -> str:
-        """The translated rule and the coverage DRAFT already measured on this target."""
-        return json.dumps({"translation": r.translation_view(), "coverage": r.coverage_summary(),
-                           "rule_yaml": r.rule_yaml}, default=str)
-
-    @tool
-    @_guarded
-    def run_backtest() -> str:
-        """Run the rule over history. Starts with a short probe window and widens to the full
-        window only if the probe is fast. Returns hits, hits per 1k hosts per day, and distinct
-        hosts and users."""
-        try:
-            out = r.execute(r.plan_backtest("probe"))
-        except QueryError as e:
-            out = {"error": str(e)}
-            if r.pysigma_error and not r.query_fix:
-                out["next"] = ("pySigma's query does not run on this target. If you can see why, propose a corrected "
-                               "condition with propose_query_fix (DRAFT runs it; the card shows both for approval). "
-                               "Otherwise report it in submit_findings.")
-            return json.dumps(out)
-        if out.get("widen"):
-            try:
-                out = r.execute(r.plan_backtest("full"))
-            except QueryError:
-                out = {**r.backtest, "window_days": r.window_days, "window_note": r.window_note}
-        return json.dumps({**out, "window_note": r.window_note}, default=str)
-
-    @tool
-    @_guarded
-    def top_values(field_name: str) -> str:
-        """Top 10 values of a field among the rule's hits, with top-1 and top-3 share of all hits.
-
-        Args:
-            field_name: Field to group the rule's hits by (user, parent process, command line, host).
-        """
-        return present(r.execute(r.plan_top(field_name)))
-
-    @tool
-    @_guarded
-    def test_tuning(field_name: str, exclude_values: list[str], rationale: str, robustness_tradeoff: str) -> str:
-        """Measure how many hits an exclusion would remove. Nothing is changed anywhere.
-
-        Args:
-            field_name: Field to filter on.
-            exclude_values: Exact values to exclude (from top_values).
-            rationale: Why these values look benign.
-            robustness_tradeoff: How an attacker could abuse this exclusion.
-        """
-        return present(r.execute(r.plan_tuning(field_name, exclude_values, rationale, robustness_tradeoff)))
-
-    @tool
-    @_guarded
-    def propose_query_fix(condition: str, reason: str) -> str:
-        """Only after run_backtest reports that pySigma's query fails on this target: give a corrected condition
-        (the boolean expression after WHERE) that keeps the rule's logic. DRAFT runs it as the backtest; the card
-        shows pySigma's query, its error and your fix side by side, for human approval.
-
-        Args:
-            condition: The corrected condition in the target's language. Same fields, values and logic.
-            reason: What was wrong with pySigma's output and exactly what you changed.
-        """
-        out = r.execute(r.plan_query_fix(condition, reason))
-        if out.get("widen"):
-            try:
-                out = r.execute(r.plan_backtest("full"))
-            except QueryError:
-                pass
-        return json.dumps({**out, "query_fix": r.query_fix}, default=str)
-
-    @tool
-    @_guarded
-    def explore(query: str, purpose: str) -> str:
-        """Run one read-only ad-hoc query in this target's language for a question the other tools
-        don't answer. DRAFT adds the time window and caps rows at 50. Prefer aggregations.
-
-        Args:
-            query: ES|QL starting with FROM <index>, or KQL starting with a table name.
-            purpose: One sentence on what this query answers.
-        """
-        return present(r.execute(r.plan_explore(query, purpose)))
-
-    @tool
-    @_guarded
-    def submit_findings(robustness_level: int, robustness_rationale: str, evasions: list[str], notes: str) -> str:
-        """Finish this target. DRAFT computes the scores; you give the robustness judgment. Call once, last.
-
-        Args:
-            robustness_level: Summiting the Pyramid level 1-5 for the rule AS TRANSLATED on this target.
-            robustness_rationale: One or two sentences, citing dialect behavior (e.g. case sensitivity).
-            evasions: Concrete evasions that work on this target.
-            notes: Anything the card writer should know (benign sources, gaps), citing measured numbers.
-        """
-        s = r.set_findings(robustness_level, robustness_rationale, evasions, notes)
-        return json.dumps({"verdict": s.verdict.value, "reasons": s.verdict_reasons})
-
-    return [get_context, run_backtest, top_values, test_tuning, propose_query_fix, explore, submit_findings]

@@ -33,9 +33,15 @@ class FakeClient:
     def __init__(self):
         self.calls = []
 
-    def call_tool_sync(self, **kw):
-        self.calls.append(kw["arguments"])
-        return {"status": "success", "content": [{"text": json.dumps({"columns": ["n"], "values": [[1]]})}]}
+    def call(self, make_coro, timeout_s):
+        from types import SimpleNamespace as NS
+
+        class Session:
+            def call_tool(_, name, arguments, read_timeout_seconds=None):
+                self.calls.append(arguments)
+                return NS(is_error=False, structured_content=None,
+                          content=[NS(text=json.dumps({"columns": ["n"], "values": [[1]]}))])
+        return make_coro(Session())
 
 
 def adapter(extra):

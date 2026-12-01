@@ -1,8 +1,9 @@
-"""`draft init`: interactive setup. Asks only what a person has to answer: which SIEM/EDR, where it is, the keys,
-and the model. Writes a profile (no secrets) and a .env (every variable named and labelled, chmod 600).
+"""`draft init`: interactive setup. Asks only what a person has to answer: which SIEM/EDR, where it is, and the
+keys. Writes a profile (no secrets) and a .env (every variable named and labelled, chmod 600).
 
 DRAFT works out the rest itself: which MCP tool runs queries (when it connects) and where each Sigma log source
-lives (the translator agent discovers and verifies it during `draft assess`).
+lives (the translator agent discovers and verifies it during an assessment). There is no model to configure: the
+DRAFT agents run inside your coding agent (`draft install --claude`).
 """
 
 from __future__ import annotations
@@ -25,9 +26,6 @@ DIRECT = {
                      ("client_id", "AZURE_CLIENT_ID", "App registration client ID (ThreatHunting.Read.All)", False),
                      ("client_secret", "AZURE_CLIENT_SECRET", "App registration client secret", True)],
 }
-MODELS = {"anthropic": ("claude-opus-5-5", "ANTHROPIC_API_KEY"), "openai": ("gpt-5", "OPENAI_API_KEY"),
-          "openrouter": ("anthropic/claude-opus-5-5", "OPENROUTER_API_KEY"), "bedrock": ("", None),
-          "ollama": ("qwen3", None), "litellm": ("", None)}
 
 
 class Prompter:
@@ -62,7 +60,6 @@ class Setup:
     targets: list[dict] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)   # var -> what it is, written as a comment in .env
-    model: dict = field(default_factory=dict)
 
 
 def explain(e: BaseException) -> str:
@@ -89,7 +86,7 @@ def explain(e: BaseException) -> str:
 def _quiet_libraries() -> None:
     """MCP/HTTP libraries log full tracebacks on a failed connection; init reports the cause itself."""
     import logging
-    for name in ("strands", "mcp", "httpx", "httpcore", "anyio"):
+    for name in ("mcp", "httpx", "httpcore", "anyio"):
         logging.getLogger(name).setLevel(logging.CRITICAL)
 
 
@@ -212,17 +209,10 @@ class Init:
                 except Exception:
                     pass
 
-    # ---------------------------------------------------------------- model + write
-    def choose_model(self) -> None:
-        provider = self.io.choose("Model for DRAFT's agents", [(p, p) for p in MODELS])
-        default_id, key_var = MODELS[provider]
-        self.s.model = {"provider": provider, "model_id": default_id or self.io.ask("Model id")}
-        if key_var:
-            self.s.model["api_key"] = self._value(key_var, f"{provider} API key", True)
-
+    # ---------------------------------------------------------------- write
     def run(self) -> Path:
         io = self.io
-        io.say("DRAFT setup: which SIEM/EDR, how to reach it, its keys, and the model.\n"
+        io.say("DRAFT setup: which SIEM/EDR, how to reach it, and its keys.\n"
                "DRAFT finds the query tool and your log sources itself.\n")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", io.ask("Profile name", "mine"))
         self.offline = io.choose("Enter keys and connect now?", [
@@ -233,12 +223,11 @@ class Init:
             self.s.targets.append(self.add_target())
             if not io.confirm("Add another SIEM/EDR?", False):
                 break
-        self.choose_model()
         return self.write(name)
 
     def write(self, name: str) -> Path:
         env_path = (self.root / ".env").resolve()
-        profile = {"env_file": str(env_path), "model": self.s.model, "targets": self.s.targets}
+        profile = {"env_file": str(env_path), "targets": self.s.targets}
         Profile.model_validate(self._expand(_apply_presets(yaml.safe_load(yaml.safe_dump(profile)))))  # fail before writing
         existing = {}
         if env_path.exists():
@@ -260,15 +249,15 @@ class Init:
         out = self.root / "profiles" / f"{name}.local.yaml"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("# Written by `draft init`. Keys live in the env_file, not here.\n"
-                       "# Log sources: leave `logsources` empty and DRAFT's translator finds them during `draft assess`;\n"
+                       "# Log sources: leave `logsources` empty and DRAFT's translator finds them during an assessment;\n"
                        "# the card shows each one it found for you to approve and pin here.\n"
                        + yaml.safe_dump(profile, sort_keys=False))
         self.io.say(f"\n✓ wrote {out}\n✓ wrote {env_path} (chmod 600)"
-                    + (f"\n\nFill in these values in .env:\n  " + "\n  ".join(f"{k}  ({self.s.labels.get(k, '')})"
+                    + ("\n\nFill in these values in .env:\n  " + "\n  ".join(f"{k}  ({self.s.labels.get(k, '')})"
                                                                           for k in blank) if blank else "")
                     + "\n\nNext:\n"
                     f"  draft probe --profile {out}\n"
-                    f"  draft assess <rule.yml> --profile {out}")
+                    f"  draft install --claude, then in Claude Code: /draft-assess <rule.yml> {out}")
         return out
 
 
