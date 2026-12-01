@@ -243,7 +243,7 @@ class PackPlatform(Platform):
         if t is None:
             if not self.pack.measurable():
                 raise ValueError(f"the {self.pack.title} pack converts rules but has no counting queries yet "
-                                 f"(status: {self.pack.status}); `draft translate` works, `draft assess` doesn't")
+                                 f"(status: {self.pack.status}); `draft translate` works, `draft start` doesn't")
             raise ValueError(f"the {self.pack.title} pack has no {key!r} template")
         return t
 

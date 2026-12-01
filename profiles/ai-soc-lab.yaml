@@ -1,7 +1,7 @@
 # DRAFT against the local ai-soc-lab Elastic stack (~/Desktop/Github/ai-soc-lab).
 # Synthetic week of Sysmon / PowerShell / Windows Security telemetry, 52 hosts, July 21-27 2026.
 #
-#   draft assess <rule> --profile profiles/ai-soc-lab.yaml             DRAFT queries the lab itself
+#   draft start <rule> --profile profiles/ai-soc-lab.yaml              DRAFT queries the lab itself
 # The read-only key comes from the lab's own state file (soc_readonly role: read on soclab-* only).
 env_file: ~/Desktop/Github/ai-soc-lab/docker/state/soc_readonly.env
 

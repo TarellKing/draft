@@ -7,13 +7,20 @@ Instructions for AI coding agents working in this repository (Claude Code, Codex
 DRAFT (Detection Readiness Assessment Framework & Tooling) answers one question for a Sigma rule:
 **is it ready to deploy in *this* environment, and where: SIEM or EDR?**
 
-Code orchestrates three Strands sub-agents per run:
-1. **Translator** (per target, only when needed): pySigma's published pipelines translate the rule; if a
-   field is missing or empty, the translator proposes field mappings that pySigma applies. Schema-only tools.
-2. **Analyst** (per target): runs fixed, guarded aggregation queries and judges robustness.
-3. **Card writer**: writes the ADS narrative. No data tools.
+Two parts:
 
-Code computes every number, each target's verdict, and the deploy recommendation. A human decides.
+- **The engine**, a deterministic CLI. Each `draft <step>` command loads a run from `runs/<rule>-<ts>/`, takes
+  one guarded step on one target (DRAFT runs the query itself), saves, and prints one JSON object. A per-target
+  state machine (`needs_translator` → `needs_analyst` → `assessed`, …) refuses steps out of order.
+- **The agent pack** (`agent/`), installed into Claude Code by `draft install --claude`: the `/draft-assess`
+  orchestrator skill and three subagents that call `draft` commands:
+  1. **Translator** (per target, only when needed): finds the log source and proposes field mappings that
+     pySigma applies.
+  2. **Analyst** (per target): backtests, top values, tuning tests, robustness judgment.
+  3. **Card writer**: writes the ADS narrative from `draft facts`. No queries.
+
+Code computes every number, each target's verdict, and the deploy recommendation. A human decides. DRAFT has
+no model client and no model configuration: the model is whatever runs the coding agent.
 
 Everything SIEM-specific is a **pack** (`src/draft/platforms/packs/<name>/pack.yaml`): which pySigma converter
 and pipelines translate a rule, and DRAFT's fixed counting queries in that language. MCP presets
@@ -26,9 +33,13 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
 |---|---|
 | `framework/` | The methodology. Source of truth, loaded verbatim as the agent's instructions |
 | `framework/thresholds.yaml` | Scoring thresholds (machine-readable twin of `metrics.md`) |
-| `src/draft/agent.py` | Orchestration (code) and the three sub-agents |
-| `src/draft/session.py` | Per-target state: issue/complete/ingest, and each sub-agent's tool set |
-| `src/draft/init.py` | `draft init`: interactive setup (connection, tool discovery, log-source checks, model) |
+| `src/draft/commands.py` | The `draft` step commands, the state machine, results, recommendation, card |
+| `src/draft/run.py` | A run on disk: per-target snapshots (decisions, measurements, query log, budget), locks |
+| `src/draft/session.py` | Per-target state: issue/complete/ingest (all the math) |
+| `src/draft/hooks.py` | Claude Code hooks: per-subagent command allowlist, secret/MCP denial, narrative + stop checks |
+| `src/draft/install.py` | `draft install --claude`: inlines `framework/*.md` into `agent/` and writes `.claude/` |
+| `src/draft/init.py` | `draft init`: interactive setup (connection, tool discovery, keys) |
+| `agent/` | The agent pack: `skills/draft-assess/SKILL.md` (orchestrator), `agents/draft-*.md` (subagents) |
 | `src/draft/translate.py` | pySigma translation + mapping record |
 | `src/draft/scoring.py` | Deterministic scores and verdict |
 | `src/draft/guardrails.py` | Query allowlist, forced time window, row caps, budget, untrusted-data wrapper |
@@ -39,6 +50,7 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
 | `rules/` | Plain Sigma rules |
 | `cards/` | Generated cards |
 | `evals/ground_truth/` | Ground-truth eval: planted Atomic Red Team / OTRF attacks, an independent Sigma oracle, rule-by-rule and verdict-level comparison |
+| `evals/agent_e2e/` | `/draft-assess` in headless Claude Code against fake SIEMs over MCP (needs a logged-in `claude`) |
 
 ## Rules for changes
 
@@ -48,13 +60,20 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
   go in a platform's query templates + `metrics.py`, with a test.
 - **Packs hold counting queries, never detection logic.** A new SIEM is a `pack.yaml` (+ MCP preset) and a
   fake-SIEM test, not a Python class. A `template` guard pack runs only queries it rendered; keep it that way.
-- **Read-only, always.** Don't add tools that write, deploy, silence or modify anything. Don't give the
-  model the MCP client or a raw query tool that bypasses `QueryGuard`.
+- **Read-only, always.** Don't add commands that write, deploy, silence or modify anything. Every query goes
+  through `TargetRun.issue` → `QueryGuard`; never add a command or agent path that reaches a SIEM another way.
+- **Agents act only through `draft` commands.** A new step is a `commands.py` function + CLI subcommand + its
+  state precondition, added to the right subagent's allowlist in `hooks.AGENT_COMMANDS` and its prompt.
+- **Runs never hold secrets or query text the model wrote as detection logic.** Snapshots store decisions and
+  measurements; the target comes from the profile and the translation is recomputed by pySigma on load.
+- **`framework/*.md` is the agents' instructions.** `agent/*.md` include it with `{{include: …}}`; don't copy
+  framework text into the agent files.
 - **Keep `framework/*.md` and `thresholds.yaml` in sync** with `scoring.py`.
 - **pySigma's output is measured as-is.** Don't patch or subclass its backends. When pySigma's query fails on a
   target, the model may propose a corrected condition (`propose_query_fix`); DRAFT runs it and the card shows
   pySigma's query, its error and the fix side by side for human approval.
-- Run `uv run pytest` before finishing. Tests use a fake SIEM; no network or LLM needed.
+- Run `uv run pytest` before finishing. Tests use a fake SIEM and drive the CLI the way the agents do; no
+  network or LLM needed.
 - Don't commit or push unless asked.
 
 ## Running
@@ -64,6 +83,8 @@ uv sync
 uv run pytest
 uv run draft translate rules/windows/process_creation/certutil_remote_download.yml   # offline, no model
 uv run draft probe
-uv run draft assess rules/windows/process_creation/certutil_remote_download.yml
 uv run draft init                                   # interactive setup → profiles/<name>.local.yaml + .env
+uv run draft install --claude                       # then in Claude Code: /draft-assess <rule.yml> <profile>
+uv run draft start rules/windows/process_creation/certutil_remote_download.yml --profile <profile>   # by hand
+uv run draft status                                 # …then the step commands it suggests
 ```

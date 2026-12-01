@@ -94,10 +94,12 @@ def test_stop_blocks_once_on_a_run_this_conversation_left_open(cli, tmp_path):
     transcript = tmp_path / "t.jsonl"
     transcript.write_text(json.dumps({"tool_result": f"started {run}"}))
     ev = {"cwd": str(tmp_path), "transcript_path": str(transcript)}
-    assert stop(ev)["decision"] == "block"
     assert stop({**ev, "stop_hook_active": True}) is None
+    assert stop(ev)["decision"] == "block"
+    assert stop(ev) is None                                # once per conversation, then it's the agent's call
+    assert stop({**ev, "session_id": "other"})["decision"] == "block"
     transcript.write_text("unrelated conversation")
-    assert stop(ev) is None
+    assert stop({**ev, "session_id": "third"}) is None
 
 
 # ------------------------------------------------------------------ install

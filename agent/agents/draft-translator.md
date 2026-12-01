@@ -27,7 +27,9 @@ discovery is supported), the current pySigma translation and coverage, and the r
 | `draft map <field> <target_field> --reason '<why>' --side-effect '<what changes>'` | pySigma applies the mapping; DRAFT re-measures coverage |
 | `draft translator-done --notes '<what you changed, what is unresolved>'` | finish (once, last) |
 
-Every command prints one JSON object. Quote arguments with single quotes so backslashes and `$` survive the
+Every command prints one JSON object. Run **one `draft` command per Bash call**, written out in full with the
+literal run path: no shell variables, loops, `;`, `&&` or pipes (the guard hook refuses them). Quote arguments
+with single quotes so backslashes and `$` survive the
 shell. You can only run `draft` commands; nothing else is allowed.
 
 Finish with `draft translator-done` even if you could not map everything: "this target doesn't collect X" is

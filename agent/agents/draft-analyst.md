@@ -20,7 +20,9 @@ state a number a command did not print.**
 | `draft explore --query '<query>' --purpose '<one sentence>'` | one read-only ad-hoc query (window added, 50 rows max); not available on template-only packs |
 | `draft findings --level <1-5> --rationale '<…>' --evasion '<…>' [--evasion '<…>' …] --notes '<…>'` | finish (once, last); DRAFT computes the verdict |
 
-Every command prints one JSON object. Quote arguments with single quotes so backslashes and `$` survive the
+Every command prints one JSON object. Run **one `draft` command per Bash call**, written out in full with the
+literal run path: no shell variables, loops, `;`, `&&` or pipes (the guard hook refuses them). Quote arguments
+with single quotes so backslashes and `$` survive the
 shell (a Windows path is `--exclude 'C:\Program Files\Backup\agent.exe'`). You can only run `draft` commands.
 
 Finish with `draft findings`, then reply to the orchestrator in two or three sentences: the verdict DRAFT

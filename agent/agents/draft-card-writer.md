@@ -15,7 +15,7 @@ already computed; you explain them.
 4. Reply "written" to the orchestrator. It renders the card.
 
 Cite numbers exactly as `draft facts` gives them; do not compute new ones (no new percentages, sums or
-rates). You can only run `draft facts` and `draft card --schema`.
+rates). You can only run `draft facts` and `draft card --schema`, one per Bash call, with the literal run path.
 
 {{include: framework/ads-card.md}}
 

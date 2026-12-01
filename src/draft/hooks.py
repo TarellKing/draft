@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import sys
 import time
@@ -130,7 +131,7 @@ def narrative(event: dict) -> dict | None:
 
 
 def stop(event: dict, max_age_s: float = 6 * 3600) -> dict | None:
-    """Block once if a run this conversation started has open targets or no card."""
+    """Block once per conversation and run if a run this conversation started has open targets or no card."""
     if event.get("stop_hook_active"):
         return None
     runs = Path(event.get("cwd") or ".") / "runs"
@@ -148,7 +149,9 @@ def stop(event: dict, max_age_s: float = 6 * 3600) -> dict | None:
             continue
         run = Run.open(str(d))
         open_ = [n for n, s in run.statuses().items() if s["status"] not in DONE]
-        if open_ or not (d / "card.json").exists():
+        marker = d / f".stop-checked-{re.sub(r'[^A-Za-z0-9_-]', '', str(event.get('session_id') or 'x'))}"
+        if (open_ or not (d / "card.json").exists()) and not marker.exists():
+            marker.touch()
             what = f"targets not finished: {open_}" if open_ else "no card rendered yet"
             return {"decision": "block",
                     "reason": f"DRAFT run {d.name} is incomplete ({what}). Finish it (`draft status --run {d}`), "
@@ -167,6 +170,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         return 0
     out = fn(event)
+    if log := os.environ.get("DRAFT_HOOK_LOG"):  # for debugging an install: what each hook saw and decided
+        with open(log, "a") as fh:
+            fh.write(json.dumps({"hook": argv[0], "agent_type": event.get("agent_type"),
+                                 "tool": event.get("tool_name"), "input": event.get("tool_input"),
+                                 "decision": out}, default=str) + "\n")
     if out:
         print(json.dumps(out))
     return 0

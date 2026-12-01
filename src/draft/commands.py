@@ -1,6 +1,6 @@
 """The `draft` step commands: one guarded step of an assessment per call, state kept in the run directory.
 
-These replace the Strands tool sets. An agent (Claude Code, Codex, a human at a shell) drives the
+An agent (Claude Code, Codex, a human at a shell) drives the
 assessment by calling them; DRAFT still runs every query itself, through `QueryGuard`, on its own
 connection, and computes every number. Each command prints one JSON object (log data wrapped as untrusted).
 

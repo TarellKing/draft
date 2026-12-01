@@ -1,7 +1,7 @@
 # DRAFT against the ground-truth corpus: ai-soc-lab baseline + planted Atomic Red Team / OTRF events.
 # Build it with evals/ground_truth/build.py; score it with evals/ground_truth/compare.py.
 #
-#   draft assess <rule> --profile profiles/ai-soc-lab-gt.yaml
+#   draft start <rule> --profile profiles/ai-soc-lab-gt.yaml
 # The read-only key comes from the lab's own state file (soc_readonly role: read on soclab-* only).
 env_file: ~/Desktop/Github/ai-soc-lab/docker/state/soc_readonly.env
 

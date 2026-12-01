@@ -2,13 +2,6 @@
 # Each target needs an `mcp:` block (DRAFT calls the SIEM's MCP server) or a `direct:` block (its API).
 # `draft probe` checks each connection; `draft translate <rule>` shows pySigma output per target.
 
-model:
-  provider: anthropic          # anthropic | bedrock | openai | openrouter | ollama | litellm  (see README "Models")
-  model_id: claude-opus-5-5
-  max_tokens: 16000
-  params:
-    output_config: { effort: high }
-
 targets:
   - name: elastic
     role: siem

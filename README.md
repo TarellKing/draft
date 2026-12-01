@@ -8,17 +8,19 @@ into your SIEM's query language, so DRAFT doesn't rebuild them. It answers the q
 does your environment have the data this rule needs, how noisy will it be here, what would you tune,
 and how easy is it to evade? You get a card with the evidence, and **you decide**.
 
-```
-draft assess rules/windows/process_creation/certutil_remote_download.yml
-[elastic] siem / elastic
-  fields missing or empty after pySigma mapping: ['process.executable.caseless'] → translator
-  [elastic/translator] → propose_mapping
-  [elastic/analyst] → run_backtest → top_values → test_tuning → submit_findings
-[defender] edr / defender_xdr
-  [defender/analyst] → run_backtest → submit_findings
-  [writer] → finalize_card
+DRAFT runs inside your coding agent. In Claude Code:
 
-Deploy on: defender — cards/certutil_remote_download.md
+```
+/draft-assess rules/windows/process_creation/certutil_remote_download.yml profiles/lab.local.yaml
+
+  draft start …            elastic: needs_translator (process.executable.caseless empty) · defender: needs_analyst
+  draft-translator         draft schema → draft population → draft map → draft translator-done
+  ⏸ approve mappings       process.executable.caseless → process.executable (loses case-insensitivity)
+  draft-analyst ×2         draft backtest → draft top → draft tune → draft findings
+  draft recommend          Not ready. Best fit: defender
+  draft-card-writer        draft facts → narrative.json → draft card
+
+Card: cards/certutil_remote_download.md
 ```
 
 ## Quick start
@@ -28,14 +30,24 @@ git clone https://github.com/TarellKing/draft && cd draft
 uv sync
 uv tool install --editable .      # puts `draft` on your PATH (or prefix every command with `uv run`)
 
-draft init                        # connect your SIEM/EDR, map log sources, pick a model
+draft init                        # connect your SIEM/EDR and enter its keys
 draft probe     --profile profiles/<name>.local.yaml
 draft translate rules/windows/process_creation/certutil_remote_download.yml --profile profiles/<name>.local.yaml
-draft assess    rules/windows/process_creation/certutil_remote_download.yml --profile profiles/<name>.local.yaml
+draft install --claude            # the DRAFT agents, skill and hooks, into ./.claude
 ```
 
+Then open Claude Code in that directory (accept the workspace trust prompt, so the installed permissions apply)
+and run:
+
+```
+/draft-assess rules/windows/process_creation/certutil_remote_download.yml profiles/<name>.local.yaml
+```
+
+There is no model or API key to configure: the agents run on whatever model your Claude Code session uses, on
+your Claude Code plan.
+
 `draft init` asks only what you have to answer: which SIEM/EDR, how DRAFT reaches it (a shipped MCP preset,
-its API, or any other MCP server), the keys, and the model. Choose **"No"** at "Enter keys and connect now?"
+its API, or any other MCP server), and the keys. Choose **"No"** at "Enter keys and connect now?"
 to set up without credentials. Every key is then written to `.env` under a fixed name with a label, blank
 for you to fill in later:
 
@@ -54,7 +66,7 @@ DRAFT works out the rest itself:
 - **The query tool:** when it connects to an MCP server, DRAFT lists the tools and picks the one that takes a
   query, preferring read-only tools and never a destructive one. It also detects that tool's query and
   time-range arguments. `draft probe` shows what it picked. To override it, set `query_tool` in the profile.
-- **Your log sources:** the translator agent finds where each Sigma log source lives during `draft assess`,
+- **Your log sources:** the translator agent finds where each Sigma log source lives during an assessment,
   checks the data has events, and lists each mapping on the card for you to approve. Pin approved mappings
   under `logsources:` in the profile to skip that step next time.
 
@@ -80,28 +92,38 @@ templated queries, so ad-hoc `explore` isn't available there.
 
 ## How it works
 
+DRAFT is two parts: a deterministic engine you call as `draft <command>`, and an agent pack that runs in
+your coding agent and decides which command to call next.
+
 ```
-draft assess → agents (judgment) → DRAFT engine (translate, render, guard, run, math) → card
-                                       ├─ pack: the SIEM's language
-                                       └─ connection: MCP server or API → your SIEM/EDR (read-only key)
+/draft-assess (orchestrator skill, your Claude Code session)
+  ├─ draft-translator subagent ─┐
+  ├─ draft-analyst subagent ────┼─→ draft <step> ─→ DRAFT engine (translate, guard, run, math) ─→ your SIEM/EDR
+  └─ draft-card-writer subagent ┘        │            ├─ pack: the SIEM's language                  (read-only key)
+                                         │            └─ connection: MCP server or API
+                                         └─ runs/<rule>-<ts>/: every decision, measurement and query, on disk
 ```
 
-| Step | Who | Tools |
+| Step | Who | Commands |
 |---|---|---|
-| Translate | pySigma, with the pack's pipelines | — |
-| Find the source (if unmapped) | **Translator agent** | `list_sources`, `propose_logsource`: DRAFT accepts it only if the data has events |
-| Fix gaps (only if needed) | **Translator agent** | schema search, field population, `sample_values`, `propose_mapping` (applied by pySigma) |
-| Measure | **Analyst agent**, one per target | backtest, top values, tuning tests, guarded explore |
-| Decide where | code | — |
-| Explain | **Card writer agent** | none |
+| Probe, translate, measure coverage | code (`draft start`) | — |
+| Find the source (if unmapped) | **Translator subagent** | `draft sources`, `draft logsource`: DRAFT accepts it only if the data has events |
+| Fix gaps (only if needed) | **Translator subagent** | `draft schema`, `draft population`, `draft sample`, `draft map` (applied by pySigma) |
+| Approve mappings | **you** | the orchestrator stops and shows them |
+| Measure | **Analyst subagent**, one per target | `draft backtest`, `draft top`, `draft tune`, `draft fix-query`, `draft explore`, `draft findings` |
+| Decide where | code (`draft recommend`) | — |
+| Explain | **Card writer subagent** | `draft facts` → `narrative.json` → `draft card` |
 
 - **Code measures.** Every number is an aggregation your SIEM computes (counts, distinct hosts, top
-  values). DRAFT never pulls raw logs into the model, and the model can't produce a number or change the
-  verdict.
+  values), run by the `draft` process. DRAFT never pulls raw logs into the model, and the model can't
+  produce a number or change the verdict.
 - **The model interprets.** It fixes field-mapping gaps, picks tuning fields, judges robustness with
   MITRE CTID's [Summiting the Pyramid](https://center-for-threat-informed-defense.github.io/summiting-the-pyramid/),
   and writes the card in Palantir's [ADS](https://github.com/palantir/alerting-detection-strategy-framework) format.
-- **A human decides.** DRAFT is read-only. It has no write, deploy or silence tools.
+- **A human decides.** DRAFT is read-only. It has no write, deploy or silence commands.
+- **Steps happen in order.** Each target has a state (`needs_translator`, `needs_analyst`, `assessed`, …) and a
+  command for the wrong state is refused with the next legal step. You can drive a run by hand the same way:
+  `draft status`, `draft show --target <t>`, and the commands above.
 
 ### What DRAFT checks, in order (per target)
 
@@ -119,40 +141,16 @@ in [`framework/thresholds.yaml`](framework/thresholds.yaml).
 stops on check 1, run `draft translate` and compare its source and filter with where the data really is,
 then fix that `logsources` entry.
 
-## Models
+## Other coding agents
 
-DRAFT doesn't depend on any one model provider. Pick one in `draft init`, in the profile, or for one run with
-`--model provider:model_id`:
-
-| Provider | Credentials | Example |
-|---|---|---|
-| `anthropic` (default) | `ANTHROPIC_API_KEY` | `--model anthropic:claude-opus-5-5` |
-| `openai` | `OPENAI_API_KEY` | `--model openai:gpt-5` |
-| `openrouter` | `OPENROUTER_API_KEY` | `--model openrouter:anthropic/claude-opus-5-5` |
-| `bedrock` | your AWS credentials (`AWS_PROFILE` / `AWS_REGION`) | `--model bedrock:<bedrock-model-id>` |
-| `openai` + `base_url` | whatever the server needs | any OpenAI-compatible server: vLLM, LM Studio, Groq, Together, Azure OpenAI |
-| `ollama` | none (local) | `uv sync --extra ollama`, then `--model ollama:qwen3` |
-| `litellm` | per LiteLLM provider | `uv sync --extra litellm`, then `--model litellm:<provider>/<model>` |
-
-```yaml
-model:
-  provider: openrouter
-  model_id: anthropic/claude-opus-5-5
-  max_tokens: 16000
-  # api_key: ${MY_KEY_VAR}            # defaults to the provider's usual env var
-  # base_url: http://localhost:8000/v1  # OpenAI-compatible endpoint (provider: openai)
-  # region: us-west-2                   # bedrock
-  # params: {}                          # extra provider-specific request params
-```
-
-If `--model` names a different provider from the profile's, DRAFT drops the profile's provider-specific
-`params`, `base_url` and `api_key`. Every number and verdict comes from DRAFT's code whatever model you
-choose. The model only decides field mappings, the robustness rationale and the card text, and those are
-what can vary between models.
+The `draft` commands work from any agent that can run a shell, and by hand. `draft install --claude` is the only
+installer today; the agents are plain markdown in [`agent/`](agent/), with `framework/*.md` inlined at install
+time. Codex and Gemini installers can come later if they're wanted.
 
 ## Safety
 
-Enforced in code ([`guardrails.py`](src/draft/guardrails.py)):
+The boundary is that only the `draft` process holds your SIEM keys and runs queries. Enforced in code
+([`guardrails.py`](src/draft/guardrails.py)):
 
 - **One tool per MCP server:** DRAFT's client can call only the profile's query tool on each MCP server.
 - **Query checks:** ES|QL and KQL queries pass a command allowlist (no joins, unions, external data or
@@ -160,6 +158,17 @@ Enforced in code ([`guardrails.py`](src/draft/guardrails.py)):
   For pack languages without a parser (Splunk, Datadog), the guard accepts only queries DRAFT rendered from
   the pack's templates.
 - **Untrusted output:** SIEM output is wrapped as untrusted data, so text injected into logs isn't followed.
+- **No secrets on disk in runs:** a run stores decisions and measurements; the target is re-read from the
+  profile each time, and the translation is recomputed by pySigma, never loaded from the run.
+
+Defence in depth, as Claude Code hooks ([`hooks.py`](src/draft/hooks.py)):
+
+- **Per-subagent allowlist:** the translator, analyst and card writer can each run only their own `draft`
+  subcommands, one per call, with no shell operators, and no MCP tools.
+- **No side doors:** no agent reads `.env` or `*.local.yaml`, and MCP servers that look like a SIEM are denied
+  (`.claude/draft-guard.json` lists the patterns).
+- **Checked output:** `narrative.json` must match the card schema, and a run the conversation started can't be
+  dropped half-done without saying so.
 
 ## Add a SIEM
 
@@ -182,7 +191,7 @@ the query, time-range arguments, and the env vars `draft init` should ask for. S
 [`elastic/mcp/agent_builder.yaml`](src/draft/platforms/packs/elastic/mcp/agent_builder.yaml).
 
 Add a test that drives the pack with a fake SIEM (see `tests/test_packs.py`), and a dialect notes file in
-`framework/siem/<name>.md` for the analyst agent.
+`framework/siem/<name>.md` for the agents (add an include line for it in `agent/agents/*.md`).
 
 ## Validation
 
@@ -197,6 +206,10 @@ Elasticsearch, then checks DRAFT's measurements of pySigma's queries against an 
 
 Okta rules on a profile with no Okta mapping: the model found and verified the source and fields, and the
 backtests matched the planted attacks exactly.
+
+[`evals/agent_e2e`](evals/agent_e2e/run.py) runs `/draft-assess` in headless Claude Code against two fake SIEMs
+over MCP, through the installed agent pack and hooks, and checks the card, the recommendation and that the
+guard refused nothing.
 
 ## Status
 

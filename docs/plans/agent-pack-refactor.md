@@ -1,6 +1,17 @@
 # Plan: DRAFT as a deterministic CLI + Claude Code agent pack
 
-Status: proposal · Branch: `claude/draft-vs-agent-discussion-vnqwit`
+Status: implemented on `claude/draft-vs-agent-discussion-vnqwit` (Phases 1–6, plus the model-free half of 7)
+
+| Phase | State |
+|---|---|
+| 0 Baseline eval with the Strands agent | **not done**: needs the ground-truth cluster |
+| 1 Run state on disk | done: `src/draft/run.py` |
+| 2 Step commands | done: `src/draft/commands.py`; commands are flat (`draft backtest`, not `draft t … backtest`) |
+| 3 Agent pack | done: `agent/` |
+| 4 Hooks | done: `src/draft/hooks.py`; Claude Code passes `agent_type` to hooks, so the allowlist is per subagent |
+| 5 Install | done: `draft install --claude`; plugin packaging not done |
+| 6 Remove the harness | done; the MCP adapter now has its own small sync client instead of Strands' |
+| 7 Tests and evals | CI tests ported; `evals/agent_e2e` added and passing; ground-truth comparison with the agent **not run** |
 
 ## Why
 
