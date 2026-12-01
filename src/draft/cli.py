@@ -1,18 +1,23 @@
 """draft — Detection Readiness Assessment.
 
-Setup and offline:
-  draft init                   interactive setup: SIEM/EDR connections, keys, log sources
-  draft probe --profile P      check each connection
-  draft translate <rule.yml>   pySigma only: no model, no queries
-  draft install --claude       install the DRAFT agents, skills and hooks into Claude Code
+Setup (once):
+  draft init                   connect your SIEM/EDR, enter its keys; remembered in ~/.draft/config.yaml
+  draft install                put /draft and its agents into Claude Code (~/.claude)
+Then, in Claude Code, from any directory (a SigmaHQ checkout, say):
+  /draft okta mfa reset            (a name, a path, or a GitHub URL: Claude finds the file)
+
+  draft probe                  check each connection
+  draft translate <rule>       pySigma only: no model, no queries
+  draft config                 show or change the remembered profile
 
 An assessment, one guarded step per command (driven by the DRAFT agents, or by hand):
-  draft start <rule.yml> --profile P      probe, translate, measure coverage; opens a run in runs/
+  draft start <rule>                      probe, translate, measure coverage; opens a run
   draft status | show                     where the run is; one target's translation, coverage, manifest
   translator: schema, population, sources, logsource, sample, map, translator-done
   analyst:    backtest, top, tune, fix-query, explore, findings
   draft recommend | facts | card          deploy recommendation, card-writer input, the card
 
+<rule> is a path or a GitHub URL to a Sigma rule. Runs and cards go to ~/.draft/.
 Every step command prints one JSON object. `--run` defaults to the latest run, `--target` to the only one."""
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ def _adapters(profile, only=None):
 def _step_parser(sub, name: str, help: str, *, target: bool = True) -> argparse.ArgumentParser:
     p = sub.add_parser(name, help=help, description=help)
     p.add_argument("--run", help="run directory or its name under runs/ (default: the latest)")
-    p.add_argument("--runs-dir", default="runs", help=argparse.SUPPRESS)
+    p.add_argument("--runs-dir", help=argparse.SUPPRESS)
     if target:
         p.add_argument("--target", help="target name (default: the run's only target)")
     return p
@@ -47,24 +52,27 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("init", help="interactive setup: connect your SIEM/EDR, keys, log sources")
 
     tr = sub.add_parser("translate", help="show pySigma translation per target (no model, no queries)")
-    tr.add_argument("rule")
-    tr.add_argument("--profile", default="profiles/lab.yaml")
+    tr.add_argument("rule", help="path or GitHub URL of a Sigma rule")
+    tr.add_argument("--profile", help="default: the one `draft init` remembered")
 
     p = sub.add_parser("probe", help="check each target's connection and capability tier")
-    p.add_argument("--profile", default="profiles/lab.yaml")
+    p.add_argument("--profile", help="default: the one `draft init` remembered")
 
-    ins = sub.add_parser("install", help="install the DRAFT agents, skills and hooks for a coding agent")
+    cf = sub.add_parser("config", help="show or change what DRAFT remembers (~/.draft/config.yaml)")
+    cf.add_argument("--profile", help="the SIEM/EDR profile to use by default")
+
+    ins = sub.add_parser("install", help="install /draft and its agents and hooks into Claude Code")
     ins.add_argument("--claude", action="store_true", help="Claude Code (the default)")
-    ins.add_argument("--global", dest="global_", action="store_true", help="install to ~/.claude instead of ./.claude")
+    ins.add_argument("--project", action="store_true", help="install into ./.claude instead of ~/.claude")
     ins.add_argument("--dest", help=argparse.SUPPRESS)
 
     # ---- the run ----
     s = sub.add_parser("start", help="open a run: probe, pySigma translate and measure coverage on every target")
-    s.add_argument("rule")
-    s.add_argument("--profile", default="profiles/lab.yaml")
+    s.add_argument("rule", help="path or GitHub URL of a Sigma rule")
+    s.add_argument("--profile", help="default: the one `draft init` remembered")
     s.add_argument("--target", action="append", help="only these targets (repeatable)")
     s.add_argument("--as-of", help="end of the time window (ISO-8601), for historical or replayed data")
-    s.add_argument("--runs-dir", default="runs", help=argparse.SUPPRESS)
+    s.add_argument("--runs-dir", help=argparse.SUPPRESS)
 
     _step_parser(sub, "status", "every target's status and the next step", target=False)
     _step_parser(sub, "show", "one target: status, manifest, translation, coverage, backtest, rule")
@@ -125,7 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
                      target=False)
     x.add_argument("--narrative", help="path to narrative.json (default: <run>/narrative.json)")
     x.add_argument("--schema", action="store_true", help="print the narrative JSON schema and exit")
-    x.add_argument("--out", default="cards")
+    x.add_argument("--out", help="default: ~/.draft/cards")
     x.add_argument("--model", default="unknown", help="the model that ran the agents, recorded on the card")
     return ap
 
@@ -134,13 +142,14 @@ def _step(args) -> int:
     from . import commands as c
     from .run import Run
 
+    runs = Path(args.runs_dir) if getattr(args, "runs_dir", None) else None
     try:
         if args.cmd == "start":
-            out = c.start(args.rule, args.profile, args.target, args.as_of, Path(args.runs_dir))
+            out = c.start(args.rule, args.profile, args.target, args.as_of, runs)
         elif args.cmd == "card" and args.schema:
             out = c.narrative_schema()
         else:
-            run = Run.open(args.run, Path(args.runs_dir))
+            run = Run.open(args.run, runs)
             t = getattr(args, "target", None)
             out = {
                 "status": lambda: c.status(run),
@@ -179,8 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.cmd is None:
         ap.print_help()
-        print("\nNew here? `draft init` (connect your SIEM/EDR), `draft install --claude`, then in Claude Code:\n"
-              "  /draft-assess rules/<rule>.yml")
+        print("\nNew here? `draft init` (connect your SIEM/EDR), `draft install`, then in Claude Code:\n"
+              "  /draft <rule name, path or GitHub URL>")
         return 0
     if args.cmd == "init":
         from .init import Init
@@ -192,15 +201,32 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "install":
         from .install import install
-        return install(global_=args.global_, dest=args.dest)
+        return install(global_=not args.project, dest=args.dest)
+    if args.cmd == "config":
+        from . import home
+        if args.profile:
+            if not Path(args.profile).expanduser().exists():
+                print(f"error: {args.profile} not found", file=sys.stderr)
+                return 1
+            home.save_config(profile=str(Path(args.profile).expanduser().resolve()))
+        print(json.dumps({"home": str(home.home()), **home.load_config()}, indent=1))
+        return 0
     if args.cmd in STEP_COMMANDS:
         return _step(args)
 
-    profile = load_profile(args.profile)
+    from .find import RuleNotFound, find_rule
+    from .home import NoProfile, default_profile
+    try:
+        profile = load_profile(default_profile(args.profile))
+        rule = find_rule(args.rule)[0] if args.cmd == "translate" else None
+    except (NoProfile, RuleNotFound) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     if args.cmd == "translate":
         from .platforms import platform_for
         from .translate import translate
-        y = Path(args.rule).read_text()
+        y = rule.read_text()
+        print(f"rule: {rule}")
         for t in profile.targets:
             pl = platform_for(t)
             x = translate(y, pl, schema_lookup=pl.static_schema)

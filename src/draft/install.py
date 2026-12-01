@@ -1,7 +1,8 @@
-"""`draft install --claude`: put the DRAFT agents, skill and hooks into Claude Code.
+"""`draft install`: put the DRAFT agents, skill and hooks into Claude Code, for every project (~/.claude) by
+default, so `/draft <rule>` works from a SigmaHQ checkout or anywhere else. `--project` installs into ./.claude.
 
     .claude/agents/draft-{translator,analyst,card-writer}.md   subagents (framework docs inlined)
-    .claude/skills/draft-assess/SKILL.md                       the orchestrator, run as /draft-assess
+    .claude/skills/draft/SKILL.md                              the orchestrator, run as /draft <rule>
     .claude/settings.json                                      hooks (python -m draft.hooks …) + `draft` allowed
     .claude/draft-guard.json                                   MCP servers the guard treats as SIEMs (editable)
 
@@ -91,5 +92,6 @@ def install(global_: bool = False, dest: str | None = None, python: str | None =
     if shutil.which("draft") is None:
         print("\nwarning: `draft` is not on PATH. Run `uv tool install --editable .` in the DRAFT repo, "
               "or the agents will need `uv run draft`.")
-    print("\nNext, in Claude Code (restart it if it is open):\n  /draft-assess rules/<rule>.yml profiles/<name>.local.yaml")
+    print("\nNext, in Claude Code (restart it if it is open), from your Sigma checkout or anywhere:\n"
+          "  /draft <rule name, path or GitHub URL>")
     return 0

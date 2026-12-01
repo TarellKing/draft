@@ -1,6 +1,6 @@
 """A run on disk, so an assessment can be carried out by separate `draft` commands.
 
-    runs/<rule-stem>-<utc-ts>/
+    ~/.draft/runs/<rule-stem>-<utc-ts>/     (see home.py)
       run.json              rule path, profile path, as_of, targets, created
       rule.yml              the rule as assessed
       targets/<name>.json   one TargetRun snapshot per target (decisions, measurements, query log, budget)
@@ -23,13 +23,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from . import __version__
+from . import __version__, home
 from .card import FieldCoverage, Robustness, TuningField, TuningTest
 from .config import LogSource, Profile, Target, load_profile
 from .session import TargetRun
 from .translate import Mapping, translate
 
-RUNS_DIR = Path("runs")
 
 # Per-target workflow state. Commands check it so the agents can only take the next legal step.
 NEW, TRANSLATOR, ANALYST = "new", "needs_translator", "needs_analyst"
@@ -100,19 +99,21 @@ class Run:
     # ---- create / open ----
     @classmethod
     def create(cls, rule_path: str, profile_path: str, targets: list[str], as_of: str | None,
-               runs_dir: Path = RUNS_DIR) -> "Run":
-        rule = Path(rule_path)
+               runs_dir: Path | None = None, source_url: str | None = None) -> "Run":
+        runs_dir = runs_dir or home.runs_dir()
+        rule = Path(rule_path).resolve()
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         d = runs_dir / f"{rule.stem}-{ts}"
         (d / "targets").mkdir(parents=True)
         (d / "rule.yml").write_text(rule.read_text())
-        meta = {"draft_version": __version__, "rule_path": str(rule), "profile": str(Path(profile_path)),
-                "as_of": as_of, "targets": targets, "created": ts}
+        meta = {"draft_version": __version__, "rule_path": str(rule), "profile": str(Path(profile_path).resolve()),
+                "as_of": as_of, "targets": targets, "created": ts, "source_url": source_url}
         (d / "run.json").write_text(json.dumps(meta, indent=2))
         return cls(d, meta)
 
     @classmethod
-    def open(cls, run: str | None = None, runs_dir: Path = RUNS_DIR) -> "Run":
+    def open(cls, run: str | None = None, runs_dir: Path | None = None) -> "Run":
+        runs_dir = runs_dir or home.runs_dir()
         if run:
             d = Path(run)
             if not d.is_dir():
@@ -121,7 +122,7 @@ class Run:
             runs = sorted((p for p in runs_dir.glob("*/run.json")), key=lambda p: p.stat().st_mtime) \
                 if runs_dir.is_dir() else []
             if not runs:
-                raise RunError("no runs yet: start one with `draft start <rule.yml> --profile <profile>`")
+                raise RunError("no runs yet: start one with `draft start <rule>`")
             d = runs[-1].parent
         if not (d / "run.json").exists():
             raise RunError(f"{d} is not a DRAFT run directory")

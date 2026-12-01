@@ -1,4 +1,5 @@
-"""End-to-end: Claude Code runs /draft-assess against two fake SIEMs over MCP, through the installed agent pack.
+"""End-to-end: a defender in a Sigma checkout types `/draft certutil remote download`; Claude Code finds the rule
+and assesses it against two fake SIEMs over MCP, through the installed agent pack.
 
 Needs the `claude` CLI, logged in. Uses your Claude Code account (one assessment, a few minutes).
 
@@ -22,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RULE = ROOT / "rules/windows/process_creation/certutil_remote_download.yml"
-PROMPT = ("/draft-assess rules/certutil_remote_download.yml profiles/lab.local.yaml\n\n"
+PROMPT = ("/draft certutil remote download\n\n"
           "This is a non-interactive test run: at the mapping approval gate, treat the operator as having approved "
           "and continue.")
 
@@ -32,9 +33,13 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true", help="keep the project directory")
     a = ap.parse_args()
     proj = Path(tempfile.mkdtemp(prefix="draft-agent-e2e-"))
-    (proj / "rules").mkdir()
-    (proj / "profiles").mkdir()
-    shutil.copy(RULE, proj / "rules")
+    sigma = proj / "rules/windows/process_creation"          # laid out like a SigmaHQ checkout
+    sigma.mkdir(parents=True)
+    shutil.copy(RULE, sigma)
+    (proj / "deprecated").mkdir()
+    shutil.copy(RULE, proj / "deprecated")                   # the agent should prefer the live copy
+    setup = proj.parent / f"{proj.name}-setup"                # the profile lives with DRAFT, not in the checkout
+    setup.mkdir()
     py, srv = sys.executable, str(HERE / "fake_siem_mcp.py")
     profile = {"targets": [
         {"name": "elastic", "role": "siem", "platform": "elastic",
@@ -42,22 +47,29 @@ def main() -> int:
          "logsources": {"windows/process_creation": {"index": "logs-*", "filter": 'event.code == "1"'}}},
         {"name": "defender", "role": "edr", "platform": "defender_xdr",
          "mcp": {"transport": "stdio", "command": py, "args": [srv, "kql"]}}]}
-    (proj / "profiles/lab.local.yaml").write_text(json.dumps(profile))
+    (setup / "lab.local.yaml").write_text(json.dumps(profile))
+    draft_home = setup / "draft-home"
     env = {**os.environ, "PATH": f"{Path(py).parent}{os.pathsep}{os.environ['PATH']}",
-           "DRAFT_HOOK_LOG": str(proj / "hooks.log")}
+           "DRAFT_HOOK_LOG": str(setup / "hooks.log"), "DRAFT_HOME": str(draft_home)}
+    subprocess.run([py, "-m", "draft.cli", "config", "--profile", str(setup / "lab.local.yaml")], env=env,
+                   check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["git", "init", "-q"], cwd=proj, check=True)
-    subprocess.run([py, "-m", "draft.cli", "install", "--dest", str(proj / ".claude")], env=env, check=True,
+    subprocess.run([py, "-m", "draft.cli", "install", "--project", "--dest", str(proj / ".claude")], env=env, check=True,
                    stdout=subprocess.DEVNULL)
     out = subprocess.run(["claude", "-p", PROMPT, "--permission-mode", "acceptEdits",
                           "--allowedTools", "Bash(draft:*)", "Agent", "Read", "Write"],
                          cwd=proj, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=1800)
     print(out.stdout)
 
-    hooks = [json.loads(x) for x in (proj / "hooks.log").read_text().splitlines()] if (proj / "hooks.log").exists() else []
+    log = setup / "hooks.log"
+    hooks = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
     refused = [h for h in hooks if h["hook"] == "guard" and h["decision"]]
-    card = proj / "cards/certutil_remote_download.json"
+    card = draft_home / "cards/certutil_remote_download.json"
+    runs = list((draft_home / "runs").glob("*/run.json"))
     checks = {
         "card rendered": card.exists(),
+        "found the live rule by name": bool(runs) and "/rules/" in json.loads(runs[0].read_text())["rule_path"],
+        "nothing written into the checkout": not (proj / "runs").exists() and not (proj / "cards").exists(),
         "guard saw subagents": {h["agent_type"] for h in hooks} >= {"draft-translator", "draft-analyst"},
         "no command refused": not refused,
     }
@@ -69,9 +81,10 @@ def main() -> int:
         print(f"{'PASS' if v else 'FAIL'}  {k}")
     for h in refused:
         print("  refused:", h["agent_type"], h["input"])
-    print(f"project: {proj}" if a.keep else "", end="")
+    print(f"project: {proj}  setup: {setup}" if a.keep else "", end="")
     if not a.keep:
         shutil.rmtree(proj, ignore_errors=True)
+        shutil.rmtree(setup, ignore_errors=True)
     return 0 if all(checks.values()) else 1
 
 

@@ -54,19 +54,32 @@ def test_card_writer_reads_facts_only():
     assert denied(bash("draft backtest", "draft-card-writer"))
 
 
-def test_subagents_get_no_mcp_tools_and_siem_servers_are_denied_everywhere():
+def test_subagents_get_no_mcp_tools_and_siem_mcp_is_denied_while_draft_runs(tmp_path):
     assert denied(guard({"tool_name": "mcp__figma__get_file", "agent_type": "draft-analyst"}))
-    assert denied(guard({"tool_name": "mcp__elastic-agent-builder__platform_core_execute_esql"}))
-    assert guard({"tool_name": "mcp__figma__get_file"}) is None
+    t = tmp_path / "t.jsonl"
+    t.write_text('{"user": "/draft okta_mfa_reset_or_deactivated"}')
+    siem = "mcp__elastic-agent-builder__platform_core_execute_esql"
+    assert denied(guard({"tool_name": siem, "transcript_path": str(t)}))
+    assert guard({"tool_name": "mcp__figma__get_file", "transcript_path": str(t)}) is None
+    t.write_text('{"user": "what alerts fired today?"}')     # the defender's other work is untouched
+    assert guard({"tool_name": siem, "transcript_path": str(t)}) is None
 
 
-def test_secrets_are_not_readable_but_draft_may_take_a_profile_path():
-    assert denied(guard({"tool_name": "Read", "tool_input": {"file_path": "/repo/.env"}}))
-    assert denied(guard({"tool_name": "Read", "tool_input": {"file_path": "profiles/lab.local.yaml"}}))
-    assert denied(bash("cat .env"))
-    assert denied(bash("grep KEY profiles/mine.local.yaml"))
-    assert bash("draft start rules/x.yml --profile profiles/mine.local.yaml") is None
-    assert bash("git status") is None                     # the operator's own session is otherwise untouched
+def test_drafts_own_profile_and_env_are_not_readable(tmp_path, monkeypatch):
+    from draft.home import save_config
+    (tmp_path / ".env").write_text("ELASTIC_API_KEY=k\n")
+    prof = tmp_path / "profiles" / "mine.local.yaml"
+    prof.parent.mkdir()
+    prof.write_text(f"env_file: {tmp_path / '.env'}\ntargets: []\n")
+    save_config(profile=str(prof))
+    cwd = str(tmp_path)
+    assert denied(guard({"tool_name": "Read", "tool_input": {"file_path": str(tmp_path / ".env")}, "cwd": cwd}))
+    assert denied(guard({"tool_name": "Read", "tool_input": {"file_path": "profiles/mine.local.yaml"}, "cwd": cwd}))
+    assert denied(guard({"tool_name": "Bash", "tool_input": {"command": "cat .env"}, "cwd": cwd}))
+    assert denied(guard({"tool_name": "Bash", "tool_input": {"command": f"grep KEY {prof}"}, "cwd": cwd}))
+    # other projects' .env files are none of DRAFT's business, and draft itself may be pointed at the profile
+    assert guard({"tool_name": "Read", "tool_input": {"file_path": "/elsewhere/.env"}, "cwd": "/elsewhere"}) is None
+    assert guard({"tool_name": "Bash", "tool_input": {"command": f"draft start x --profile {prof}"}, "cwd": cwd}) is None
 
 
 def test_guard_runs_as_a_hook_process():
@@ -87,7 +100,7 @@ def test_narrative_must_match_the_schema(tmp_path):
     assert narrative({"tool_input": {"file_path": str(tmp_path / "other.json")}}) is None
 
 
-def test_stop_blocks_once_on_a_run_this_conversation_left_open(cli, tmp_path):
+def test_stop_blocks_once_on_a_run_this_conversation_left_open(cli, tmp_path, draft_home):
     from conftest import CERTUTIL, FakeTarget
     draft = cli({"elastic": FakeTarget(), "defender": FakeTarget()})
     run = draft.start(CERTUTIL)["run"]
@@ -112,7 +125,7 @@ def test_install_inlines_the_framework_and_merges_settings(tmp_path):
     assert install(dest=str(base), python="/py") == 0     # idempotent
     analyst = (base / "agents" / "draft-analyst.md").read_text()
     assert "{{include" not in analyst and "Summiting the Pyramid" in analyst and analyst.startswith("---\nname: draft-analyst")
-    assert (base / "skills" / "draft-assess" / "SKILL.md").read_text().startswith("---\nname: draft-assess")
+    assert (base / "skills" / "draft" / "SKILL.md").read_text().startswith("---\nname: draft\n")
     s = json.loads((base / "settings.json").read_text())
     assert s["model"] == "x" and [h["hooks"][0]["command"] for h in s["hooks"]["Stop"]] == ["mine.sh", "/py -m draft.hooks stop"]
     assert len(s["hooks"]["PreToolUse"]) == 1 and s["permissions"]["allow"].count("Bash(draft:*)") == 1

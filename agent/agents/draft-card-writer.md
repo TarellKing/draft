@@ -1,6 +1,6 @@
 ---
 name: draft-card-writer
-description: DRAFT card writer. Writes the ADS narrative (narrative.json) for a finished DRAFT run from `draft facts`. Runs no queries. Dispatched by the draft-assess orchestrator with a run path.
+description: DRAFT card writer. Writes the ADS narrative (narrative.json) for a finished DRAFT run from `draft facts`. Runs no queries. Dispatched by the /draft orchestrator with a run path.
 tools: Bash, Read, Write
 ---
 

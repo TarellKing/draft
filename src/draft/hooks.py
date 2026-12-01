@@ -4,7 +4,8 @@ These hooks add defence in depth; they are not the main boundary. That boundary 
 holds the SIEM credentials and runs queries, through QueryGuard. The hooks keep the agents on that path:
 
   guard      PreToolUse. In DRAFT subagents: only `draft <allowed subcommands>`, with no shell operators and no
-             MCP tools. Everywhere: no reading `.env` / `*.local.yaml`, and no SIEM MCP tools.
+             MCP tools. In a conversation running /draft: no SIEM MCP tools. Everywhere: no reading DRAFT's own
+             profile or its .env (the files `draft init` wrote). Nothing else in other projects is touched.
   narrative  PostToolUse on Write/Edit. narrative.json must match the card schema.
   stop       Stop. A DRAFT run this conversation started can't be left half-done without saying so.
 
@@ -31,7 +32,6 @@ AGENT_COMMANDS = {
 # MCP servers whose tools no DRAFT agent (orchestrator included) may call: queries go through `draft` only.
 DEFAULT_SIEM_MCP = ["*elastic*", "*kibana*", "*splunk*", "*datadog*", "*defender*", "*sentinel*", "*security*",
                     "*siem*", "*edr*", "*crowdstrike*", "*chronicle*", "*secops*"]
-SECRET_FILE = re.compile(r"(^|[\s/'\"=<])\.env(\b|$)|\.local\.ya?ml\b")
 
 
 def _deny(reason: str) -> dict:
@@ -66,11 +66,45 @@ def _draft_subcommand(cmd: str) -> str | None:
 
 
 def _config(cwd: str) -> dict:
-    p = Path(cwd or ".") / ".claude" / "draft-guard.json"
+    for p in (Path(cwd or ".") / ".claude" / "draft-guard.json", Path.home() / ".claude" / "draft-guard.json"):
+        try:
+            return json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def _secrets() -> list[Path]:
+    from .home import secret_paths
+    return secret_paths()
+
+
+def _touches_secret(text: str, cwd: str) -> bool:
+    """Does a path or command mention DRAFT's profile or .env (by absolute path, or relative to cwd)?"""
+    if not text:
+        return False
+    for p in _secrets():
+        if str(p) in text:
+            return True
+        try:
+            rel = str(p.relative_to(Path(cwd or ".").resolve()))
+        except ValueError:
+            continue
+        if re.search(r"(^|[\s'\"=<])(\./)?" + re.escape(rel) + r"($|[\s'\"])", text):
+            return True
+    return False
+
+
+def _draft_conversation(event: dict) -> bool:
+    """Is /draft (or a draft run) part of this conversation? Only then is a SIEM MCP tool off limits."""
+    t = event.get("transcript_path")
+    if not t:
+        return False
     try:
-        return json.loads(p.read_text())
-    except (OSError, ValueError):
-        return {}
+        text = Path(t).read_text(errors="ignore")
+    except OSError:
+        return False
+    return "draft start" in text or "/draft" in text or "draft-translator" in text or "draft-analyst" in text
 
 
 def guard(event: dict) -> dict | None:
@@ -84,15 +118,15 @@ def guard(event: dict) -> dict | None:
         if strict:
             return _deny(f"{agent} may not call MCP tools; use `draft` commands")
         pats = cfg.get("deny_mcp_servers", DEFAULT_SIEM_MCP)
-        if any(fnmatch.fnmatch(server.lower(), p.lower()) for p in pats):
+        if any(fnmatch.fnmatch(server.lower(), p.lower()) for p in pats) and _draft_conversation(event):
             return _deny(f"MCP server {server!r} looks like a SIEM/EDR; DRAFT queries go through `draft` commands "
                          "(edit deny_mcp_servers in .claude/draft-guard.json if this is wrong)")
         return None
 
     if tool in ("Read", "Grep", "Glob", "Edit", "Write"):
-        path = str(inp.get("file_path") or inp.get("path") or inp.get("pattern") or "")
-        if SECRET_FILE.search(path) or Path(path).name == ".env":
-            return _deny("keys live in .env / *.local.yaml and stay with the draft process")
+        path = str(inp.get("file_path") or inp.get("path") or "")
+        if path and _touches_secret(str(Path(event.get("cwd") or ".", path).resolve()), event.get("cwd", "")):
+            return _deny("DRAFT's profile and .env stay with the draft process")
         return None
 
     if tool != "Bash":
@@ -109,8 +143,8 @@ def guard(event: dict) -> dict | None:
         if why := _unsafe_shell(cmd):
             return _deny(f"{why}; run exactly one draft command")
         return None
-    if sub is None and SECRET_FILE.search(cmd):
-        return _deny("keys live in .env / *.local.yaml and stay with the draft process")
+    if sub is None and _touches_secret(cmd, event.get("cwd", "")):
+        return _deny("DRAFT's profile and .env stay with the draft process")
     return None
 
 
@@ -134,7 +168,8 @@ def stop(event: dict, max_age_s: float = 6 * 3600) -> dict | None:
     """Block once per conversation and run if a run this conversation started has open targets or no card."""
     if event.get("stop_hook_active"):
         return None
-    runs = Path(event.get("cwd") or ".") / "runs"
+    from .home import runs_dir
+    runs = runs_dir()
     transcript = event.get("transcript_path")
     if not runs.is_dir() or not transcript:
         return None

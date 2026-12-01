@@ -3,7 +3,7 @@ keys. Writes a profile (no secrets) and a .env (every variable named and labelle
 
 DRAFT works out the rest itself: which MCP tool runs queries (when it connects) and where each Sigma log source
 lives (the translator agent discovers and verifies it during an assessment). There is no model to configure: the
-DRAFT agents run inside your coding agent (`draft install --claude`).
+DRAFT agents run inside your coding agent (`draft install`).
 """
 
 from __future__ import annotations
@@ -248,16 +248,18 @@ class Init:
 
         out = self.root / "profiles" / f"{name}.local.yaml"
         out.parent.mkdir(parents=True, exist_ok=True)
+        from .home import save_config
         out.write_text("# Written by `draft init`. Keys live in the env_file, not here.\n"
                        "# Log sources: leave `logsources` empty and DRAFT's translator finds them during an assessment;\n"
                        "# the card shows each one it found for you to approve and pin here.\n"
                        + yaml.safe_dump(profile, sort_keys=False))
-        self.io.say(f"\n✓ wrote {out}\n✓ wrote {env_path} (chmod 600)"
+        remembered = save_config(profile=str(out.resolve()))
+        self.io.say(f"\n✓ wrote {out}\n✓ wrote {env_path} (chmod 600)\n✓ remembered it as your default ({remembered})"
                     + ("\n\nFill in these values in .env:\n  " + "\n  ".join(f"{k}  ({self.s.labels.get(k, '')})"
                                                                           for k in blank) if blank else "")
                     + "\n\nNext:\n"
-                    f"  draft probe --profile {out}\n"
-                    f"  draft install --claude, then in Claude Code: /draft-assess <rule.yml> {out}")
+                    "  draft probe\n"
+                    "  draft install, then in Claude Code, from your Sigma checkout: /draft <rule name, path or GitHub URL>")
         return out
 
 

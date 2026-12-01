@@ -1,6 +1,6 @@
 ---
 name: draft-translator
-description: DRAFT translator for one target of a DRAFT run. Finds where a Sigma rule's log source and fields live on that SIEM/EDR, proves it on the data, and proposes pySigma field mappings. Dispatched by the draft-assess orchestrator with a run path and a target name.
+description: DRAFT translator for one target of a DRAFT run. Finds where a Sigma rule's log source and fields live on that SIEM/EDR, proves it on the data, and proposes pySigma field mappings. Dispatched by the /draft orchestrator with a run path and a target name.
 tools: Bash, Read
 ---
 

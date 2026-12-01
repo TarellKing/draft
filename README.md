@@ -8,11 +8,13 @@ into your SIEM's query language, so DRAFT doesn't rebuild them. It answers the q
 does your environment have the data this rule needs, how noisy will it be here, what would you tune,
 and how easy is it to evade? You get a card with the evidence, and **you decide**.
 
-DRAFT runs inside your coding agent. In Claude Code:
+You're in the Sigma repo, you see an Okta or AWS rule you think fits your environment, and you ask. DRAFT tests
+that theory with real counts from your own SIEM/EDR. In Claude Code, from your Sigma checkout:
 
 ```
-/draft-assess rules/windows/process_creation/certutil_remote_download.yml profiles/lab.local.yaml
+/draft certutil remote download          (a name, a path, or a GitHub URL)
 
+  finds rules/windows/process_creation/certutil_remote_download.yml
   draft start …            elastic: needs_translator (process.executable.caseless empty) · defender: needs_analyst
   draft-translator         draft schema → draft population → draft map → draft translator-done
   ⏸ approve mappings       process.executable.caseless → process.executable (loses case-insensitivity)
@@ -20,7 +22,7 @@ DRAFT runs inside your coding agent. In Claude Code:
   draft recommend          Not ready. Best fit: defender
   draft-card-writer        draft facts → narrative.json → draft card
 
-Card: cards/certutil_remote_download.md
+Card: ~/.draft/cards/certutil_remote_download.md
 ```
 
 ## Quick start
@@ -30,18 +32,24 @@ git clone https://github.com/TarellKing/draft && cd draft
 uv sync
 uv tool install --editable .      # puts `draft` on your PATH (or prefix every command with `uv run`)
 
-draft init                        # connect your SIEM/EDR and enter its keys
-draft probe     --profile profiles/<name>.local.yaml
-draft translate rules/windows/process_creation/certutil_remote_download.yml --profile profiles/<name>.local.yaml
-draft install --claude            # the DRAFT agents, skill and hooks, into ./.claude
+draft init                        # once: connect your SIEM/EDR and enter its keys (remembered)
+draft probe                       # check the connections
+draft install                     # once: /draft and its agents and hooks, into ~/.claude
 ```
 
-Then open Claude Code in that directory (accept the workspace trust prompt, so the installed permissions apply)
-and run:
+Then open Claude Code anywhere, for example in your SigmaHQ checkout, and point at a rule:
 
 ```
-/draft-assess rules/windows/process_creation/certutil_remote_download.yml profiles/<name>.local.yaml
+/draft okta mfa reset
+/draft rules/cloud/aws/cloudtrail/aws_cloudtrail_disable_logging.yml
+/draft https://github.com/SigmaHQ/sigma/blob/master/rules/identity/okta/okta_mfa_reset_or_deactivated.yml
 ```
+
+Claude finds the file; DRAFT does the rest. Runs and cards go to `~/.draft/`, never into your checkout.
+
+**Why `draft init`?** DRAFT runs every query against your SIEM/EDR itself, through its query guard, so the model
+never holds your keys or a raw query tool. `draft init` tells DRAFT where your SIEM/EDR is and how to reach it
+(the *profile*; keys go to a chmod-600 `.env`). You do it once; `/draft` uses it from then on.
 
 There is no model or API key to configure: the agents run on whatever model your Claude Code session uses, on
 your Claude Code plan.
@@ -96,7 +104,7 @@ DRAFT is two parts: a deterministic engine you call as `draft <command>`, and an
 your coding agent and decides which command to call next.
 
 ```
-/draft-assess (orchestrator skill, your Claude Code session)
+/draft <rule> (orchestrator skill, your Claude Code session)
   ├─ draft-translator subagent ─┐
   ├─ draft-analyst subagent ────┼─→ draft <step> ─→ DRAFT engine (translate, guard, run, math) ─→ your SIEM/EDR
   └─ draft-card-writer subagent ┘        │            ├─ pack: the SIEM's language                  (read-only key)
@@ -106,6 +114,7 @@ your coding agent and decides which command to call next.
 
 | Step | Who | Commands |
 |---|---|---|
+| Find the rule (name, path or GitHub URL) | the orchestrator | Glob / Grep in your checkout |
 | Probe, translate, measure coverage | code (`draft start`) | — |
 | Find the source (if unmapped) | **Translator subagent** | `draft sources`, `draft logsource`: DRAFT accepts it only if the data has events |
 | Fix gaps (only if needed) | **Translator subagent** | `draft schema`, `draft population`, `draft sample`, `draft map` (applied by pySigma) |
@@ -207,7 +216,7 @@ Elasticsearch, then checks DRAFT's measurements of pySigma's queries against an 
 Okta rules on a profile with no Okta mapping: the model found and verified the source and fields, and the
 backtests matched the planted attacks exactly.
 
-[`evals/agent_e2e`](evals/agent_e2e/run.py) runs `/draft-assess` in headless Claude Code against two fake SIEMs
+[`evals/agent_e2e`](evals/agent_e2e/run.py) types `/draft certutil remote download` in headless Claude Code, in a Sigma-like checkout, against two fake SIEMs
 over MCP, through the installed agent pack and hooks, and checks the card, the recommendation and that the
 guard refused nothing.
 

@@ -1,6 +1,6 @@
 ---
 name: draft-analyst
-description: DRAFT analyst for one target of a DRAFT run. Backtests a translated Sigma rule, finds what would need tuning, judges robustness for that dialect, and submits findings; DRAFT computes the scores. Dispatched by the draft-assess orchestrator with a run path and a target name.
+description: DRAFT analyst for one target of a DRAFT run. Backtests a translated Sigma rule, finds what would need tuning, judges robustness for that dialect, and submits findings; DRAFT computes the scores. Dispatched by the /draft orchestrator with a run path and a target name.
 tools: Bash, Read
 ---
 

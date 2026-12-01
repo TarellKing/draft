@@ -12,8 +12,8 @@ Two parts:
 - **The engine**, a deterministic CLI. Each `draft <step>` command loads a run from `runs/<rule>-<ts>/`, takes
   one guarded step on one target (DRAFT runs the query itself), saves, and prints one JSON object. A per-target
   state machine (`needs_translator` → `needs_analyst` → `assessed`, …) refuses steps out of order.
-- **The agent pack** (`agent/`), installed into Claude Code by `draft install --claude`: the `/draft-assess`
-  orchestrator skill and three subagents that call `draft` commands:
+- **The agent pack** (`agent/`), installed into Claude Code by `draft install` (~/.claude): the `/draft <rule>`
+  orchestrator skill (it turns a rule name into a path; `draft start` takes a path or a GitHub URL) and three subagents that call `draft` commands:
   1. **Translator** (per target, only when needed): finds the log source and proposes field mappings that
      pySigma applies.
   2. **Analyst** (per target): backtests, top values, tuning tests, robustness judgment.
@@ -39,7 +39,9 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
 | `src/draft/hooks.py` | Claude Code hooks: per-subagent command allowlist, secret/MCP denial, narrative + stop checks |
 | `src/draft/install.py` | `draft install --claude`: inlines `framework/*.md` into `agent/` and writes `.claude/` |
 | `src/draft/init.py` | `draft init`: interactive setup (connection, tool discovery, keys) |
-| `agent/` | The agent pack: `skills/draft-assess/SKILL.md` (orchestrator), `agents/draft-*.md` (subagents) |
+| `agent/` | The agent pack: `skills/draft/SKILL.md` (orchestrator), `agents/draft-*.md` (subagents) |
+| `src/draft/home.py` | `~/.draft/` ($DRAFT_HOME): the remembered profile, runs, cards, fetched rules |
+| `src/draft/find.py` | A rule from a local path or a GitHub URL (fetched read-only into ~/.draft/rules/) |
 | `src/draft/translate.py` | pySigma translation + mapping record |
 | `src/draft/scoring.py` | Deterministic scores and verdict |
 | `src/draft/guardrails.py` | Query allowlist, forced time window, row caps, budget, untrusted-data wrapper |
@@ -50,7 +52,7 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
 | `rules/` | Plain Sigma rules |
 | `cards/` | Generated cards |
 | `evals/ground_truth/` | Ground-truth eval: planted Atomic Red Team / OTRF attacks, an independent Sigma oracle, rule-by-rule and verdict-level comparison |
-| `evals/agent_e2e/` | `/draft-assess` in headless Claude Code against fake SIEMs over MCP (needs a logged-in `claude`) |
+| `evals/agent_e2e/` | `/draft <rule name>` in headless Claude Code against fake SIEMs over MCP (needs a logged-in `claude`) |
 
 ## Rules for changes
 
@@ -84,7 +86,7 @@ uv run pytest
 uv run draft translate rules/windows/process_creation/certutil_remote_download.yml   # offline, no model
 uv run draft probe
 uv run draft init                                   # interactive setup → profiles/<name>.local.yaml + .env
-uv run draft install --claude                       # then in Claude Code: /draft-assess <rule.yml> <profile>
-uv run draft start rules/windows/process_creation/certutil_remote_download.yml --profile <profile>   # by hand
+uv run draft install                                # then in Claude Code, anywhere: /draft <rule name, path or URL>
+uv run draft start rules/windows/process_creation/certutil_remote_download.yml   # by hand (profile from init)
 uv run draft status                                 # …then the step commands it suggests
 ```

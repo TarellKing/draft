@@ -33,7 +33,7 @@ class MissingLogsource(ValueError):
         self.product, self.category, self.service = product, category, service
         self.key = f"{product}/{category or service}" if product and (category or service) else (category or service or product)
         super().__init__(f"target {target!r} has no logsource mapping for product={product} category={category} "
-                         f"service={service}; the translator can discover one (list_sources -> propose_logsource), "
+                         f"service={service}; the translator can discover one (`draft sources` -> `draft logsource`), "
                          f"or add it under `logsources:`")
 
 

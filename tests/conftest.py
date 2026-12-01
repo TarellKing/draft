@@ -61,6 +61,15 @@ class FakeTarget(SiemAdapter):
         return Table(["n"], [[1]])
 
 
+@pytest.fixture(autouse=True)
+def draft_home(tmp_path_factory, monkeypatch):
+    """Tests never touch the real ~/.draft."""
+    home = tmp_path_factory.mktemp("draft-home")
+    monkeypatch.setenv("DRAFT_HOME", str(home))
+    monkeypatch.delenv("DRAFT_PROFILE", raising=False)
+    return home
+
+
 @pytest.fixture
 def profile() -> Profile:
     return Profile.model_validate({

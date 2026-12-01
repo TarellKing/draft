@@ -29,8 +29,9 @@ from .card import (Ads, Card, MappingOut, TargetResult, TranslationOut, recommen
 from .config import load_profile
 from .guardrails import GuardrailViolation, untrusted
 from .metrics import pct
-from .run import (ANALYST, ASSESSED, DONE, ERROR, RUNS_DIR, TRANSLATOR, UNREACHABLE, UNSUPPORTED, Run,
-                  RunError)
+from .find import RuleNotFound, find_rule
+from .home import NoProfile, cards_dir, default_profile
+from .run import ANALYST, ASSESSED, DONE, ERROR, TRANSLATOR, UNREACHABLE, UNSUPPORTED, Run, RunError
 from .session import QueryError, TargetRun, ToolStateError
 
 STEP_ERRORS = (QueryError, GuardrailViolation, ToolStateError, ValueError, RunError, KeyError)
@@ -122,15 +123,22 @@ def _start_target(r: TargetRun) -> tuple[str, str | None]:
     return _classify_after_coverage(r)
 
 
-def start(rule: str, profile_path: str, only: list[str] | None = None, as_of: str | None = None,
-          runs_dir: Path = RUNS_DIR) -> dict:
-    SigmaCollection.from_yaml(Path(rule).read_text())  # fail fast on a broken rule
+def start(rule: str, profile_path: str | None = None, only: list[str] | None = None, as_of: str | None = None,
+          runs_dir: Path | None = None) -> dict:
+    """`rule` is a local path or a GitHub URL to a Sigma rule."""
+    try:
+        path, source_url = find_rule(rule)
+        profile_path = default_profile(profile_path)
+    except (RuleNotFound, NoProfile) as e:
+        raise Failed(str(e)) from e
+    rule = str(path)
+    SigmaCollection.from_yaml(path.read_text())  # fail fast on a broken rule
     profile = load_profile(profile_path)
     profile.apply_as_of(as_of)
     targets = [t for t in profile.targets if not only or t.name in only]
     if not targets:
         raise Failed(f"no targets selected; profile has {[t.name for t in profile.targets]}")
-    run = Run.create(rule, profile_path, [t.name for t in targets], as_of, runs_dir)
+    run = Run.create(rule, profile_path, [t.name for t in targets], as_of, runs_dir, source_url=source_url)
     out = []
     for t in targets:
         adapter = connect(t)
@@ -142,7 +150,11 @@ def start(rule: str, profile_path: str, only: list[str] | None = None, as_of: st
             _close(adapter)
         out.append({"target": t.name, "role": t.role, "platform": t.platform, "status": status,
                     "reason": reason, "next": next_hint(status, r)})
-    return {"run": str(run.dir), "rule": rule, "targets": out, "next": _run_next(run)}
+    r0 = SigmaCollection.from_yaml(path.read_text()).rules[0]
+    return {"run": str(run.dir), "rule": rule, **({"source_url": source_url} if source_url else {}), "title": r0.title,
+            "logsource": {k: v for k, v in (("product", r0.logsource.product), ("category", r0.logsource.category),
+                                            ("service", r0.logsource.service)) if v},
+            "targets": out, "next": _run_next(run)}
 
 
 # ----------------------------------------------------------------- one step on one target
@@ -387,7 +399,7 @@ def narrative_schema() -> dict:
     return Narrative.model_json_schema()
 
 
-def card(run: Run, narrative_path: str, out_dir: str = "cards", model: str = "unknown") -> dict:
+def card(run: Run, narrative_path: str, out_dir: str | None = None, model: str = "unknown") -> dict:
     res = results(run)
     try:
         n = Narrative.model_validate_json(Path(narrative_path).read_text())
@@ -402,7 +414,7 @@ def card(run: Run, narrative_path: str, out_dir: str = "cards", model: str = "un
         targets=res, deployment=recommend(res), ads=Ads(**n.model_dump(exclude={"summary"})),
         summary=n.summary, rule_yaml=run.rule_yaml,
     )
-    out = Path(out_dir)
+    out = Path(out_dir) if out_dir else cards_dir()
     out.mkdir(parents=True, exist_ok=True)
     stem = Path(run.rule_path).stem
     (out / f"{stem}.json").write_text(c.model_dump_json(indent=2))
