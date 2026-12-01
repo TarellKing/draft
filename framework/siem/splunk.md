@@ -6,7 +6,7 @@ against DRAFT's fake SIEM, not a real Splunk yet. Corrections from real runs are
 ## Query language
 
 - DRAFT runs only its own templated SPL (`search index=… earliest=… latest=… (filter) (condition) | stats …`).
-  There is no ad-hoc `explore` on Splunk: answer questions with `top_values` and `test_tuning`.
+  There is no ad-hoc `draft explore` on Splunk: answer questions with `draft top` and `draft tune`.
 - In a `search`, `OR` binds tighter than the implicit `AND`: `A OR B C` means `(A OR B) AND C`. pySigma's
   Splunk backend relies on this.
 

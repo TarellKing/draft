@@ -6,7 +6,7 @@ lessons about a SIEM's data and query behavior go.
 ## Query language
 
 - DRAFT uses **ES|QL**. Every query starts `FROM <index pattern>`; DRAFT inserts the time filter and `LIMIT`.
-- Prefer `STATS ... BY ...` over raw rows. Example for `explore`:
+- Prefer `STATS ... BY ...` over raw rows. Example for `draft explore`:
   `FROM logs-* | WHERE user.name == "svc_backup" | STATS hits = COUNT(*) BY host.name | SORT hits DESC`
 - Quote field names that contain special characters with backticks: `` `@timestamp` ``.
 

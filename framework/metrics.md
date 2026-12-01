@@ -66,7 +66,7 @@ fragile rule can still be worth deploying as one layer. The card flags levels be
 
 ## Tuning tests
 
-`test_tuning` re-runs the backtest with a null-safe exclusion
+`draft tune` re-runs the backtest with a null-safe exclusion
 (`field IS NULL OR field NOT IN (...)`) and reports hits before and after. Null-safe matters: a plain
 `NOT field == "x"` in ES|QL also drops events where the field is missing, which silently hides
 real activity.

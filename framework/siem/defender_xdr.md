@@ -16,7 +16,7 @@ Platform knowledge for assessing rules on Defender XDR as an EDR target.
 
 - Every query starts with one table name; DRAFT adds `where Timestamp > ago(Nd)` and `take N`.
   Joins, unions, `externaldata`, `evaluate` and management commands are blocked.
-- Example for `explore`:
+- Example for `draft explore`:
   `DeviceProcessEvents | where AccountName == "svc_backup" | summarize hits = count() by DeviceName | top 10 by hits desc`
 
 ## Matching behavior (robustness)

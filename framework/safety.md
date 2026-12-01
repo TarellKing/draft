@@ -3,10 +3,12 @@
 These controls are enforced in DRAFT's code. This document tells you why they exist so you work with
 them, not around them.
 
-- **Read-only.** No agent has a tool that writes, deploys, silences, or changes anything. Each target's
-  MCP client is restricted to one configured read-only query tool, and no agent sees an MCP client directly.
+- **Read-only.** Agents act only through `draft` commands, and none of them writes, deploys, silences, or
+  changes anything. Only the `draft` process holds the SIEM credentials and an MCP client, and that client calls
+  one read-only query tool. Hooks stop agents from calling a SIEM's MCP tools directly, from reaching a SIEM
+  with `curl` or a script, and from reading `.env` or `*.local.yaml`.
 - **Least privilege per agent.** The translator sees field names and population counts, never log rows.
-  The analyst queries one target. The card writer has no data tools at all.
+  The analyst queries one target. The card writer reads `draft facts` and runs no queries.
 - **Capped.** Every query gets a forced time window and a row cap, and each run has a query budget.
   Queries that use commands outside the allowlist are rejected.
 - **Untrusted data.** Log contents are attacker-influenced: command lines, user names, file paths, and
