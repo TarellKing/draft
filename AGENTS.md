@@ -37,7 +37,7 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
 | `src/draft/run.py` | A run on disk: per-target snapshots (decisions, measurements, query log, budget), locks |
 | `src/draft/session.py` | Per-target state: issue/complete/ingest (all the math) |
 | `src/draft/hooks.py` | Claude Code hooks: per-subagent command allowlist, secret/MCP denial, narrative + stop checks |
-| `src/draft/install.py` | `draft install --claude`: inlines `framework/*.md` into `agent/` and writes `.claude/` |
+| `src/draft/install.py` | `draft install`: inlines `framework/*.md` into `agent/` and writes `~/.claude/` (`--project`: `./.claude/`) |
 | `src/draft/init.py` | `draft init`: interactive setup (connection, tool discovery, keys) |
 | `agent/` | The agent pack: `skills/draft/SKILL.md` (orchestrator), `agents/draft-*.md` (subagents) |
 | `src/draft/home.py` | `~/.draft/` ($DRAFT_HOME): the remembered profile, runs, cards, fetched rules |

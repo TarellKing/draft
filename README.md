@@ -66,8 +66,15 @@ DD_API_KEY=
 DD_APPLICATION_KEY=
 ```
 
-The profile goes to `profiles/<name>.local.yaml` and the keys to `.env` (chmod 600). Both are gitignored, and the
-profile only references the keys as `${VAR}`.
+The profile goes to `profiles/<name>.local.yaml` and the keys to `.env` (chmod 600), in the directory where you
+ran `draft init`. Both are gitignored, and the profile only references the keys as `${VAR}`. DRAFT remembers the
+profile in `~/.draft/config.yaml`; `draft config` shows it, and `draft config --profile <file>` switches to
+another one, for example the lab profile:
+
+```bash
+draft config --profile profiles/ai-soc-lab.yaml     # the local ai-soc-lab Elastic stack
+draft probe
+```
 
 DRAFT works out the rest itself:
 
@@ -109,7 +116,7 @@ your coding agent and decides which command to call next.
   ├─ draft-analyst subagent ────┼─→ draft <step> ─→ DRAFT engine (translate, guard, run, math) ─→ your SIEM/EDR
   └─ draft-card-writer subagent ┘        │            ├─ pack: the SIEM's language                  (read-only key)
                                          │            └─ connection: MCP server or API
-                                         └─ runs/<rule>-<ts>/: every decision, measurement and query, on disk
+                                   └─ ~/.draft/runs/<rule>-<ts>/: every decision, measurement and query, on disk
 ```
 
 | Step | Who | Commands |
@@ -131,8 +138,25 @@ your coding agent and decides which command to call next.
   and writes the card in Palantir's [ADS](https://github.com/palantir/alerting-detection-strategy-framework) format.
 - **A human decides.** DRAFT is read-only. It has no write, deploy or silence commands.
 - **Steps happen in order.** Each target has a state (`needs_translator`, `needs_analyst`, `assessed`, …) and a
-  command for the wrong state is refused with the next legal step. You can drive a run by hand the same way:
-  `draft status`, `draft show --target <t>`, and the commands above.
+  command for the wrong state is refused with the next legal step.
+
+### Driving a run by hand
+
+The agents only ever call `draft` commands, so you can do the same, from a shell, without a model:
+
+```bash
+draft start rules/windows/process_creation/certutil_remote_download.yml   # or a GitHub URL
+draft status                          # every target's state and the next step
+draft show --target elastic           # translation, coverage, query budget, the rule
+draft backtest --target elastic
+draft top process.parent.executable --target elastic
+draft tune process.parent.executable --target elastic --exclude 'C:\Program Files\Backup\agent.exe' \
+      --rationale 'backup agent' --tradeoff 'an attacker could run from that path'
+draft findings --target elastic --level 3 --rationale '…' --notes '…'
+draft recommend
+```
+
+Every command prints one JSON object. `--run` defaults to the latest run, `--target` to the only target.
 
 ### What DRAFT checks, in order (per target)
 
@@ -152,8 +176,8 @@ then fix that `logsources` entry.
 
 ## Other coding agents
 
-The `draft` commands work from any agent that can run a shell, and by hand. `draft install --claude` is the only
-installer today; the agents are plain markdown in [`agent/`](agent/), with `framework/*.md` inlined at install
+The `draft` commands work from any agent that can run a shell, and by hand. `draft install` (Claude Code) is the
+only installer today; the agents are plain markdown in [`agent/`](agent/), with `framework/*.md` inlined at install
 time. Codex and Gemini installers can come later if they're wanted.
 
 ## Safety
@@ -174,8 +198,8 @@ Defence in depth, as Claude Code hooks ([`hooks.py`](src/draft/hooks.py)):
 
 - **Per-subagent allowlist:** the translator, analyst and card writer can each run only their own `draft`
   subcommands, one per call, with no shell operators, and no MCP tools.
-- **No side doors:** no agent reads `.env` or `*.local.yaml`, and MCP servers that look like a SIEM are denied
-  (`.claude/draft-guard.json` lists the patterns).
+- **No side doors:** no agent reads DRAFT's profile or its `.env`, and while `/draft` runs, MCP servers that look
+  like a SIEM are denied (`~/.claude/draft-guard.json` lists the patterns). Your other projects are untouched.
 - **Checked output:** `narrative.json` must match the card schema, and a run the conversation started can't be
   dropped half-done without saying so.
 
@@ -216,13 +240,15 @@ Elasticsearch, then checks DRAFT's measurements of pySigma's queries against an 
 Okta rules on a profile with no Okta mapping: the model found and verified the source and fields, and the
 backtests matched the planted attacks exactly.
 
-[`evals/agent_e2e`](evals/agent_e2e/run.py) types `/draft certutil remote download` in headless Claude Code, in a Sigma-like checkout, against two fake SIEMs
-over MCP, through the installed agent pack and hooks, and checks the card, the recommendation and that the
-guard refused nothing.
+[`evals/agent_e2e`](evals/agent_e2e/run.py) types `/draft certutil remote download` in headless Claude Code, in a
+Sigma-like checkout, against two fake SIEMs over MCP, through the installed agent pack and hooks. It checks that
+the agent found the live rule by name, that the card and recommendation are right, that nothing was written into
+the checkout, and that the guard refused nothing.
 
 ## Status
 
-v0.2. Elastic is validated against ground truth. Defender XDR is implemented but not yet run against a tenant.
+v0.2. The agent pack (`/draft`) is tested end to end against fake SIEMs; its first run against the ai-soc-lab
+Elastic stack is next. Elastic's measurements are validated against ground truth. Defender XDR is implemented but not yet run against a tenant.
 Splunk is experimental. Datadog converts rules today; its counting queries come next, once they're checked
 against a real Datadog MCP server.
 
