@@ -1,0 +1,16 @@
+{
+  "name": "draft",
+  "owner": {
+    "name": "Tarell King"
+  },
+  "plugins": [
+    {
+      "name": "draft",
+      "source": "./plugin",
+      "description": "Is this Sigma rule a good fit here? /draft <rule> tests it against your own SIEM/EDR with read-only, measured queries."
+    }
+  ],
+  "metadata": {
+    "description": "DRAFT: test whether a Sigma rule fits your environment, with measured queries against your own SIEM/EDR."
+  }
+}

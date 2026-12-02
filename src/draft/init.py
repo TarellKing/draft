@@ -103,9 +103,10 @@ def _env_spec(entry) -> dict:
 
 
 class Init:
-    def __init__(self, io: Prompter | None = None, *, make_adapter: Callable | None = None, root: Path = Path(".")):
+    def __init__(self, io: Prompter | None = None, *, make_adapter: Callable | None = None, root: Path | None = None):
         from .adapters import make_adapter as _make
-        self.io, self.root = io or Prompter(), root
+        from .home import home
+        self.io, self.root = io or Prompter(), root or home()  # ~/.draft/profiles/<name>.local.yaml, ~/.draft/.env
         self.make_adapter = make_adapter or _make
         self.s = Setup()
         self.offline = False   # write the config only: no connections; keys are left blank in .env

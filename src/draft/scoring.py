@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel
 
-FRAMEWORK_DIR = Path(__file__).resolve().parents[2] / "framework"
+FRAMEWORK_DIR = Path(__file__).resolve().parent / "framework"
 
 
 class Verdict(str, Enum):

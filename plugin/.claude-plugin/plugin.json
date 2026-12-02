@@ -1,0 +1,17 @@
+{
+  "name": "draft",
+  "version": "0.2.0",
+  "description": "Is this Sigma rule a good fit here? /draft <rule> tests it against your own SIEM/EDR with read-only, measured queries, and says whether and where to deploy it.",
+  "author": {
+    "name": "Tarell King"
+  },
+  "homepage": "https://github.com/TarellKing/draft",
+  "license": "Apache-2.0",
+  "keywords": [
+    "sigma",
+    "detection-engineering",
+    "siem",
+    "edr",
+    "soc"
+  ]
+}

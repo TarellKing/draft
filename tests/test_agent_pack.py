@@ -139,3 +139,23 @@ def test_includes_cannot_leave_the_repo():
 def test_merge_settings_keeps_other_hooks():
     s = merge_settings({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"command": "x"}]}]}}, "/py")
     assert [e["hooks"][0]["command"] for e in s["hooks"]["PreToolUse"]] == ["x", "/py -m draft.hooks guard"]
+
+
+# ------------------------------------------------------------------ plugin
+def test_plugin_agents_are_held_to_their_commands_too():
+    assert bash("draft backtest", "draft:draft-analyst") is None
+    assert denied(bash("curl http://es:9200", "draft:draft-analyst"))
+
+
+def test_repo_plugin_is_in_sync_with_its_sources(tmp_path):
+    """plugin/ is generated: `draft install --plugin-dir plugin` after editing agent/ or framework/."""
+    from pathlib import Path
+
+    from draft.install import build_plugin
+    repo = Path(__file__).resolve().parents[1] / "plugin"
+    build_plugin(tmp_path)
+    fresh = {p.relative_to(tmp_path): p.read_text() for p in tmp_path.rglob("*") if p.is_file()}
+    have = {p.relative_to(repo): p.read_text() for p in repo.rglob("*") if p.is_file()}
+    assert fresh == have, "plugin/ is stale: run `uv run draft install --plugin-dir plugin`"
+    hooks = json.loads(fresh[Path("hooks/hooks.json")])["hooks"]
+    assert all("|| true" in h["hooks"][0]["command"] for e in ("PreToolUse", "PostToolUse", "Stop") for h in hooks[e])

@@ -1,5 +1,6 @@
 """End-to-end: a defender in a Sigma checkout types `/draft certutil remote download`; Claude Code finds the rule
-and assesses it against two fake SIEMs over MCP, through the installed agent pack.
+and assesses it against two fake SIEMs over MCP. DRAFT is added the way the README says: the plugin from this
+repo's marketplace (in an isolated Claude Code config), and the `draft` command on PATH.
 
 Needs the `claude` CLI, logged in. Uses your Claude Code account (one assessment, a few minutes).
 
@@ -54,8 +55,9 @@ def main() -> int:
     subprocess.run([py, "-m", "draft.cli", "config", "--profile", str(setup / "lab.local.yaml")], env=env,
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["git", "init", "-q"], cwd=proj, check=True)
-    subprocess.run([py, "-m", "draft.cli", "install", "--project", "--dest", str(proj / ".claude")], env=env, check=True,
-                   stdout=subprocess.DEVNULL)
+    env["CLAUDE_CONFIG_DIR"] = str(setup / "claude-config")
+    for cmd in (["marketplace", "add", str(ROOT)], ["install", "draft@draft"]):
+        subprocess.run(["claude", "plugin", *cmd], env=env, check=True, stdout=subprocess.DEVNULL)
     out = subprocess.run(["claude", "-p", PROMPT, "--permission-mode", "acceptEdits",
                           "--allowedTools", "Bash(draft:*)", "Agent", "Read", "Write"],
                          cwd=proj, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=1800)

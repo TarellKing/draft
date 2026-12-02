@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v draft >/dev/null 2>&1 || echo 'DRAFT plugin: the draft command is not installed, so /draft cannot run. Tell the user to run in a terminal: uv tool install git+https://github.com/TarellKing/draft && draft init'"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Grep|Glob|Edit|Write|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v draft >/dev/null 2>&1 && draft hook guard || true"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v draft >/dev/null 2>&1 && draft hook narrative || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v draft >/dev/null 2>&1 && draft hook stop || true"
+          }
+        ]
+      }
+    ]
+  }
+}

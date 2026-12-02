@@ -109,7 +109,7 @@ def _draft_conversation(event: dict) -> bool:
 
 def guard(event: dict) -> dict | None:
     tool, inp = event.get("tool_name", ""), event.get("tool_input") or {}
-    agent = event.get("agent_type") or ""
+    agent = (event.get("agent_type") or "").rsplit(":", 1)[-1]   # plugin agents arrive as "draft:draft-analyst"
     strict = agent in AGENT_COMMANDS
     cfg = _config(event.get("cwd", ""))
 
