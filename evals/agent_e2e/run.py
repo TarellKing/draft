@@ -72,7 +72,9 @@ def main() -> int:
         "card rendered": card.exists(),
         "found the live rule by name": bool(runs) and "/rules/" in json.loads(runs[0].read_text())["rule_path"],
         "nothing written into the checkout": not (proj / "runs").exists() and not (proj / "cards").exists(),
-        "guard saw subagents": {h["agent_type"] for h in hooks} >= {"draft-translator", "draft-analyst"},
+        # plugin subagents arrive as "draft:draft-analyst"
+        "guard saw subagents": {(h["agent_type"] or "").rsplit(":", 1)[-1] for h in hooks}
+                               >= {"draft-translator", "draft-analyst"},
         "no command refused": not refused,
     }
     if card.exists():
