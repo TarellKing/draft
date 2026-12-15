@@ -9,35 +9,49 @@ does your environment have the data this rule needs, how noisy will it be here, 
 and how easy is it to evade? You get a card with the evidence, and **you decide**.
 
 You're in the Sigma repo, you see an Okta or AWS rule you think fits your environment, and you ask. DRAFT tests
-that theory with real counts from your own SIEM/EDR. In Claude Code, from your Sigma checkout:
+that theory with real counts from your own SIEM/EDR:
 
 ```
-/draft certutil remote download          (a name, a path, or a GitHub URL)
+/draft okta mfa reset                     (a rule name, a path, or a GitHub URL)
 
-  finds rules/windows/process_creation/certutil_remote_download.yml
-  draft start …            elastic: needs_translator (process.executable.caseless empty) · defender: needs_analyst
-  draft-translator         draft schema → draft population → draft map → draft translator-done
-  ⏸ approve mappings       process.executable.caseless → process.executable (loses case-insensitivity)
-  draft-analyst ×2         draft backtest → draft top → draft tune → draft findings
-  draft recommend          Not ready. Best fit: defender
+  finds rules/identity/okta/okta_mfa_reset_or_deactivated.yml
+  draft start …            elastic: needs_translator (no index mapped for okta/okta)
+  draft-translator         draft sources → draft logsource → draft sample → draft map → draft translator-done
+  ⏸ approve                index logs-okta.system-* (verified to have events) · eventType → okta.event_type
+  draft-analyst            draft backtest → draft top → draft findings
+  draft recommend          Deploy on: elastic
   draft-card-writer        draft facts → narrative.json → draft card
 
-Card: ~/.draft/cards/certutil_remote_download.md
+Card: ~/.draft/cards/okta_mfa_reset_or_deactivated.md
 ```
 
-## Quick start
+## Add DRAFT to Claude Code
+
+You need [uv](https://docs.astral.sh/uv/) and Claude Code. Three steps, once.
+
+**1. Install the `draft` command** (in a terminal). It's the part that talks to your SIEM/EDR:
 
 ```bash
-git clone https://github.com/TarellKing/draft && cd draft
-uv sync
-uv tool install --editable .      # puts `draft` on your PATH (or prefix every command with `uv run`)
-
-draft init                        # once: connect your SIEM/EDR and enter its keys (remembered)
-draft probe                       # check the connections
-draft install                     # once: /draft and its agents and hooks, into ~/.claude
+uv tool install git+https://github.com/TarellKing/draft
 ```
 
-Then open Claude Code anywhere, for example in your SigmaHQ checkout, and point at a rule:
+**2. Connect your SIEM/EDR** (in a terminal, because you type keys here, never into a chat):
+
+```bash
+draft init          # which SIEM/EDR, how to reach it (MCP server or API), a read-only key
+draft probe         # check: each target should say "tier": 1
+```
+
+**3. Add the plugin** (in Claude Code):
+
+```
+/plugin install draft --marketplace TarellKing/draft
+```
+
+On Claude Code versions without that one-line form: `/plugin marketplace add TarellKing/draft`, then
+`/plugin install draft@draft`. Restart Claude Code (or `/reload-plugins`) and `/draft` is there, in every project.
+
+Then open Claude Code in your Sigma checkout, or anywhere, and point at a rule:
 
 ```
 /draft okta mfa reset
@@ -45,34 +59,32 @@ Then open Claude Code anywhere, for example in your SigmaHQ checkout, and point 
 /draft https://github.com/SigmaHQ/sigma/blob/master/rules/identity/okta/okta_mfa_reset_or_deactivated.yml
 ```
 
-Claude finds the file; DRAFT does the rest. Runs and cards go to `~/.draft/`, never into your checkout.
+Claude finds the file; DRAFT does the rest. Runs and cards go to `~/.draft/`, never into your checkout. There's no
+model or API key to set up: the agents run on your Claude Code session's model and plan.
 
-**Why `draft init`?** DRAFT runs every query against your SIEM/EDR itself, through its query guard, so the model
-never holds your keys or a raw query tool. `draft init` tells DRAFT where your SIEM/EDR is and how to reach it
-(the *profile*; keys go to a chmod-600 `.env`). You do it once; `/draft` uses it from then on.
+To update later: `uv tool upgrade draft-detect`, and `/plugin update draft@draft` in Claude Code.
 
-There is no model or API key to configure: the agents run on whatever model your Claude Code session uses, on
-your Claude Code plan.
+### Why step 2?
 
-`draft init` asks only what you have to answer: which SIEM/EDR, how DRAFT reaches it (a shipped MCP preset,
-its API, or any other MCP server), and the keys. Choose **"No"** at "Enter keys and connect now?"
-to set up without credentials. Every key is then written to `.env` under a fixed name with a label, blank
-for you to fill in later:
+DRAFT runs every query against your SIEM/EDR **itself**, through its query guard (read-only commands, a forced time
+window, row caps, a query budget), so the model never holds your keys or a raw query tool. `draft init` is where
+you tell DRAFT where your SIEM/EDR is. It asks only what you have to answer: which SIEM/EDR, how DRAFT reaches it
+(a shipped MCP preset, its API, or any other MCP server), and the keys. It writes:
 
-```
-# Datadog API key  <- fill in
-DD_API_KEY=
-# Datadog application key (MCP Read only)  <- fill in
-DD_APPLICATION_KEY=
-```
+- `~/.draft/profiles/<name>.local.yaml`: the targets, no secrets (keys appear only as `${VAR}`)
+- `~/.draft/.env`: the keys, chmod 600. Choose **"No"** at "Enter keys and connect now?" to get it with every key
+  named and labelled, blank, to fill in later:
 
-The profile goes to `profiles/<name>.local.yaml` and the keys to `.env` (chmod 600), in the directory where you
-ran `draft init`. Both are gitignored, and the profile only references the keys as `${VAR}`. DRAFT remembers the
-profile in `~/.draft/config.yaml`; `draft config` shows it, and `draft config --profile <file>` switches to
-another one, for example the lab profile:
+  ```
+  # Datadog API key  <- fill in
+  DD_API_KEY=
+  ```
+
+DRAFT remembers that profile, so `/draft` never asks for it. `draft config` shows it; `draft config --profile
+<file>` switches, for example to the ai-soc-lab Elastic stack:
 
 ```bash
-draft config --profile profiles/ai-soc-lab.yaml     # the local ai-soc-lab Elastic stack
+draft config --profile <your draft checkout>/profiles/ai-soc-lab.yaml
 draft probe
 ```
 
@@ -82,11 +94,23 @@ DRAFT works out the rest itself:
   query, preferring read-only tools and never a destructive one. It also detects that tool's query and
   time-range arguments. `draft probe` shows what it picked. To override it, set `query_tool` in the profile.
 - **Your log sources:** the translator agent finds where each Sigma log source lives during an assessment,
-  checks the data has events, and lists each mapping on the card for you to approve. Pin approved mappings
-  under `logsources:` in the profile to skip that step next time.
+  checks the data has events, and shows each mapping for you to approve. Pin approved mappings under
+  `logsources:` in the profile to skip that step next time.
 
-`draft translate` runs offline: no model and no queries. It uses the same pySigma converters as
+`draft translate <rule>` runs offline: no model and no queries. It uses the same pySigma converters as
 `sigma convert`, so you don't need sigma-cli.
+
+### Working on DRAFT itself
+
+```bash
+git clone https://github.com/TarellKing/draft && cd draft
+uv sync && uv run pytest                     # fake SIEM; no network or model
+uv tool install --editable .                 # your `draft` runs this checkout
+claude plugin marketplace add .              # and Claude Code uses this checkout's plugin/
+```
+
+`draft install` (or `draft install --project`) writes the same agents, skill and hooks straight into `~/.claude`
+(or `./.claude`) without the plugin system.
 
 ## Supported SIEMs and EDRs
 
@@ -168,7 +192,7 @@ Every command prints one JSON object. `--run` defaults to the latest run, `--tar
 | 4 | **Backtest and tuning.** Hits per 1k hosts per day, top values, measured exclusions | Noisy: TUNE FIRST, with tuning candidates |
 
 Verdict (code): **READY**, **TUNE FIRST**, **NEEDS DATA**, **NOT READY**, or **INCONCLUSIVE**. Thresholds are
-in [`framework/thresholds.yaml`](framework/thresholds.yaml).
+in [`src/draft/framework/thresholds.yaml`](src/draft/framework/thresholds.yaml).
 
 **On a real environment:** start with one rule and `backtest_days: 7`, and use read-only keys. If a target
 stops on check 1, run `draft translate` and compare its source and filter with where the data really is,
@@ -177,8 +201,8 @@ then fix that `logsources` entry.
 ## Other coding agents
 
 The `draft` commands work from any agent that can run a shell, and by hand. `draft install` (Claude Code) is the
-only installer today; the agents are plain markdown in [`agent/`](agent/), with `framework/*.md` inlined at install
-time. Codex and Gemini installers can come later if they're wanted.
+only installer today; the agents are plain markdown in [`src/draft/agent/`](src/draft/agent/), with
+[`src/draft/framework/*.md`](src/draft/framework/) inlined into the [`plugin/`](plugin/). Codex and Gemini installers can come later if they're wanted.
 
 ## Safety
 
@@ -224,7 +248,8 @@ the query, time-range arguments, and the env vars `draft init` should ask for. S
 [`elastic/mcp/agent_builder.yaml`](src/draft/platforms/packs/elastic/mcp/agent_builder.yaml).
 
 Add a test that drives the pack with a fake SIEM (see `tests/test_packs.py`), and a dialect notes file in
-`framework/siem/<name>.md` for the agents (add an include line for it in `agent/agents/*.md`).
+`src/draft/framework/siem/<name>.md` for the agents (add an include line for it in `src/draft/agent/agents/*.md`,
+then `uv run draft install --plugin-dir plugin`).
 
 ## Validation
 

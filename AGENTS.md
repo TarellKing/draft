@@ -12,7 +12,8 @@ Two parts:
 - **The engine**, a deterministic CLI. Each `draft <step>` command loads a run from `runs/<rule>-<ts>/`, takes
   one guarded step on one target (DRAFT runs the query itself), saves, and prints one JSON object. A per-target
   state machine (`needs_translator` → `needs_analyst` → `assessed`, …) refuses steps out of order.
-- **The agent pack** (`agent/`), installed into Claude Code by `draft install` (~/.claude): the `/draft <rule>`
+- **The agent pack** (`src/draft/agent/`), shipped to Claude Code as the plugin in `plugin/` (or written into
+  `~/.claude` by `draft install`): the `/draft <rule>`
   orchestrator skill (it turns a rule name into a path; `draft start` takes a path or a GitHub URL) and three subagents that call `draft` commands:
   1. **Translator** (per target, only when needed): finds the log source and proposes field mappings that
      pySigma applies.
@@ -31,15 +32,17 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
 
 | Path | What |
 |---|---|
-| `framework/` | The methodology. Source of truth, loaded verbatim as the agent's instructions |
-| `framework/thresholds.yaml` | Scoring thresholds (machine-readable twin of `metrics.md`) |
+| `src/draft/framework/` | The methodology. Source of truth, loaded verbatim as the agent's instructions |
+| `src/draft/framework/thresholds.yaml` | Scoring thresholds (machine-readable twin of `metrics.md`) |
 | `src/draft/commands.py` | The `draft` step commands, the state machine, results, recommendation, card |
 | `src/draft/run.py` | A run on disk: per-target snapshots (decisions, measurements, query log, budget), locks |
 | `src/draft/session.py` | Per-target state: issue/complete/ingest (all the math) |
 | `src/draft/hooks.py` | Claude Code hooks: per-subagent command allowlist, secret/MCP denial, narrative + stop checks |
-| `src/draft/install.py` | `draft install`: inlines `framework/*.md` into `agent/` and writes `~/.claude/` (`--project`: `./.claude/`) |
+| `src/draft/install.py` | `draft install`: inlines `framework/*.md` into the agent files and writes `~/.claude/`; `--plugin-dir plugin` regenerates the plugin |
 | `src/draft/init.py` | `draft init`: interactive setup (connection, tool discovery, keys) |
-| `agent/` | The agent pack: `skills/draft/SKILL.md` (orchestrator), `agents/draft-*.md` (subagents) |
+| `src/draft/agent/` | The agent pack sources: `skills/draft/SKILL.md` (orchestrator), `agents/draft-*.md` (subagents) |
+| `plugin/` | The Claude Code plugin, **generated** from the two directories above; never edit it by hand |
+| `.claude-plugin/marketplace.json` | Makes this repo a plugin marketplace: `/plugin install draft --marketplace TarellKing/draft` |
 | `src/draft/home.py` | `~/.draft/` ($DRAFT_HOME): the remembered profile, runs, cards, fetched rules |
 | `src/draft/find.py` | A rule from a local path or a GitHub URL (fetched read-only into ~/.draft/rules/) |
 | `src/draft/translate.py` | pySigma translation + mapping record |
@@ -68,8 +71,9 @@ SIEM's MCP server or its API; `draft init` writes the profile and a `.env` for t
   state precondition, added to the right subagent's allowlist in `hooks.AGENT_COMMANDS` and its prompt.
 - **Runs never hold secrets or query text the model wrote as detection logic.** Snapshots store decisions and
   measurements; the target comes from the profile and the translation is recomputed by pySigma on load.
-- **`framework/*.md` is the agents' instructions.** `agent/*.md` include it with `{{include: …}}`; don't copy
-  framework text into the agent files.
+- **`framework/*.md` is the agents' instructions.** `agent/**/*.md` include it with `{{include: …}}`; don't copy
+  framework text into the agent files. After changing either, run `uv run draft install --plugin-dir plugin`
+  (a test fails while `plugin/` is stale).
 - **Keep `framework/*.md` and `thresholds.yaml` in sync** with `scoring.py`.
 - **pySigma's output is measured as-is.** Don't patch or subclass its backends. When pySigma's query fails on a
   target, the model may propose a corrected condition (`propose_query_fix`); DRAFT runs it and the card shows

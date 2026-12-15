@@ -27,7 +27,6 @@ import json
 import sys
 from pathlib import Path
 
-from .config import load_profile
 
 
 def _adapters(profile, only=None):
@@ -65,6 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
     ins.add_argument("--claude", action="store_true", help="Claude Code (the default)")
     ins.add_argument("--project", action="store_true", help="install into ./.claude instead of ~/.claude")
     ins.add_argument("--dest", help=argparse.SUPPRESS)
+    ins.add_argument("--plugin-dir", help=argparse.SUPPRESS)   # maintainers: regenerate the repo's plugin/
+
+    hk = sub.add_parser("hook", help=argparse.SUPPRESS)        # Claude Code hooks: draft hook guard|narrative|stop
+    hk.add_argument("name", choices=["guard", "narrative", "stop"])
 
     # ---- the run ----
     s = sub.add_parser("start", help="open a run: probe, pySigma translate and measure coverage on every target")
@@ -200,8 +203,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     if args.cmd == "install":
-        from .install import install
+        from .install import build_plugin, install
+        if args.plugin_dir:
+            print("\n".join(str(p) for p in build_plugin(args.plugin_dir)))
+            return 0
         return install(global_=not args.project, dest=args.dest)
+    if args.cmd == "hook":
+        from .hooks import main as hook_main
+        return hook_main([args.name])
     if args.cmd == "config":
         from . import home
         if args.profile:
@@ -214,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd in STEP_COMMANDS:
         return _step(args)
 
+    from .config import load_profile
     from .find import RuleNotFound, find_rule
     from .home import NoProfile, default_profile
     try:
